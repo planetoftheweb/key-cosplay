@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var menu = StatusMenu { [weak self] action in self?.handle(action) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        brave.onExpiration = { [weak self] in self?.menu.show(.ready) }
         menu.show(.ready)
         do {
             let keys = try GlobalHotKeys { [weak self] action in self?.handle(action) }
@@ -57,7 +58,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 deactivated: app?.processIdentifier,
                 frontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier) else { return }
         }
-        guard let session else { brave.finish(); return }
+        guard let session else {
+            if brave.preparationID != nil {
+                brave.finish()
+                menu.show(.ready)
+            }
+            return
+        }
         session.lostFocus()
         update(session)
     }
@@ -66,25 +73,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if action == .start {
             guard session == nil else { return }
             do {
+                let preparation = brave.preparationID
                 let board = NSPasteboard.general
                 let version = board.changeCount
                 let target = try AccessibilityTarget(brave: brave)
                 let initial = try target.checkedState()
+                try brave.validateCapture(pid: target.pid, preparationID: preparation)
                 let text = try ClipboardSnapshot.read(board, version: version)
                 let run = try TypingSession(snapshot: text, presenter: menu.presenter, target: target,
                                             initial: initial)
+                try brave.beginRun(pid: target.pid, preparationID: preparation)
                 activePID = target.pid
-                brave.beginRun(pid: target.pid)
                 session = run
                 update(run, after: 0.20)
             } catch {
-                if error as? StopReason != .bravePrepared { brave.finish() }
-                menu.show(.stopped(error.localizedDescription))
+                brave.startFailed(error)
+                let reason = error.localizedDescription
+                menu.show(brave.preparationID == nil ? .stopped(reason) : .preparing(reason))
             }
             return
         }
         guard let session else {
-            if action == .cancel, brave.pid != nil {
+            if action == .cancel, brave.preparationID != nil {
                 brave.finish()
                 menu.show(.cancelled)
             }
@@ -95,6 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .pause: session.togglePause()
         case .next: session.nextSentence()
         case .rewind:
+            guard previous != .rewinding else { return }
             timer?.invalidate()
             session.rewind()
             update(session)
@@ -113,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .typing: menu.show(.typing(run.position * 100 / run.plan.steps.count))
         case .paused: menu.show(.paused)
         case .waiting: menu.show(run.replayReady ? .replay : .waiting)
+        case .rewinding: menu.show(.rewinding)
         case .cancelled: menu.show(.cancelled)
         case .completed: menu.show(.completed)
         case .stopped(let error): menu.show(.stopped(error.localizedDescription))

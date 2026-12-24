@@ -1,4 +1,5 @@
 import Foundation
+import ApplicationServices
 
 private final class Field: LiteralTarget {
     let capabilities: FieldCapabilities
@@ -7,12 +8,17 @@ private final class Field: LiteralTarget {
     var state: FieldState
     var edits = [LiteralEdit]()
     var behavior: Behavior = .normal
-    enum Behavior { case normal, ignore, reject, normalize, stealFocus }
+    enum Behavior { case normal, ignore, ignoreSelection, reject, normalize, stealFocus }
 
     init(_ text: String = "", at selection: NSRange? = nil,
          multiline: Bool = true, replace: Bool = true, setValue: Bool = true) {
         capabilities = FieldCapabilities(multiline: multiline, replaceSelection: replace, setValue: setValue)
         state = FieldState(text: text, selection: selection ?? NSRange(location: text.utf16.count, length: 0))
+    }
+
+    init(capabilities: FieldCapabilities) {
+        self.capabilities = capabilities
+        state = FieldState(text: "", selection: NSRange(location: 0, length: 0))
     }
 
     func checkedState() throws -> FieldState {
@@ -31,6 +37,7 @@ private final class Field: LiteralTarget {
         }
         switch edit {
         case .replaceSelection(let text):
+            if behavior == .ignoreSelection { return }
             state = try state.inserting(behavior == .normalize ? text.precomposedStringWithCanonicalMapping : text)
         case .setValue(let text):
             state = FieldState(text: text, selection: NSRange(location: text.utf16.count, length: 0))
@@ -43,6 +50,99 @@ private final class Field: LiteralTarget {
 }
 
 struct SessionTests {
+    private func braveField() -> Field {
+        Field(capabilities: AccessibilityTarget.fieldCapabilities(
+            bundleID: "com.brave.Browser", role: kAXTextAreaRole, multiline: true,
+            replaceSelection: true, setValue: true))
+    }
+
+    func braveEmptyArea() throws {
+        let sample = try String(contentsOfFile: "Tests/Fixtures/Demo.swift", encoding: .utf8)
+        let expected = sample.replacingOccurrences(of: "\r\n", with: "\n")
+        // Control reproduces the old choice: both setters advertised, yet
+        // selected-text writes report success with no visible change.
+        let control = Field()
+        control.behavior = .ignoreSelection
+        let old = try control.start(sample)
+        for _ in 0..<20 { old.tick() }
+        expect(old.phase == .stopped(.editNotObserved) && old.position == 0)
+        expect(control.edits == [.replaceSelection("/")] && control.state.text.isEmpty)
+
+        let field = braveField()
+        field.behavior = .ignoreSelection
+        let run = try field.start(sample)
+        var prefix = ""
+        for ch in expected {
+            prefix.append(ch)
+            run.tick()
+            expect(field.edits.last == .setValue(prefix))
+            expect(field.state == FieldState(text: prefix, selection: NSRange(location: prefix.utf16.count, length: 0)))
+        }
+        expect(run.phase == .completed && field.edits.count == expected.count)
+    }
+
+    func braveScope() throws {
+        for (id, role, multiline, value) in [
+            ("other.app", kAXTextAreaRole, true, true),
+            ("com.brave.Browser", kAXTextFieldRole, true, true),
+            ("com.brave.Browser", kAXTextAreaRole, false, true),
+            ("com.brave.Browser", kAXTextAreaRole, true, false)
+        ] {
+            let field = Field(capabilities: AccessibilityTarget.fieldCapabilities(
+                bundleID: id, role: role, multiline: multiline, replaceSelection: true, setValue: value))
+            let run = try field.start("A")
+            run.tick()
+            expect(run.phase == .completed && field.edits == [.replaceSelection("A")])
+        }
+        for length in [0, 1] {
+            let field = braveField()
+            field.state = FieldState(text: "  ", selection: NSRange(location: 1, length: length))
+            let run = try field.start("A")
+            run.tick()
+            expect(field.edits == [.replaceSelection("A")])
+            expect(field.state.text == (length == 0 ? " A " : " A"))
+        }
+        let invalid = braveField()
+        invalid.state = FieldState(text: "", selection: NSRange(location: 1, length: 0))
+        expect(throws: StopReason.selection) { try invalid.start("A") }
+        expect(invalid.edits.isEmpty)
+    }
+
+    func braveDelayedReadback() throws {
+        let field = braveField()
+        field.behavior = .ignore
+        let run = try field.start("AB")
+        for _ in 0..<8 { run.tick() }
+        expect(run.phase == .typing && run.position == 0 && field.edits == [.setValue("A")])
+        field.state = try field.state.inserting("A")
+        field.behavior = .normal
+        run.tick()
+        expect(run.position == 1 && field.edits.count == 1)
+        run.tick()
+        expect(run.phase == .completed && field.edits == [.setValue("A"), .setValue("AB")])
+    }
+
+    func braveFailedReadback() throws {
+        for reason in [StopReason.editNotObserved, .caretUnverified, .unverified, .focus, .rejected] {
+            let field = braveField()
+            field.behavior = reason == .rejected ? .reject : .ignore
+            let run = try field.start("AB")
+            run.tick()
+            switch reason {
+            case .caretUnverified: field.state = FieldState(text: "A", selection: NSRange(location: 0, length: 0))
+            case .unverified: field.state = try field.state.inserting("X")
+            case .focus: field.focus = FocusIdentity(pid: 7, window: 1, field: 12)
+            default: break
+            }
+            let unchanged = field.state
+            run.tick()
+            if reason != .editNotObserved { expect(run.phase == .stopped(reason)) }
+            for _ in 0..<20 { run.tick() }
+            expect(run.phase == .stopped(reason) && run.position == 0)
+            expect(field.state == unchanged && field.edits == [.setValue("A")])
+        }
+    }
+
     func snapshotIsIndependentOfLaterCopies() throws {
         let field = Field("👋🏻 old!", at: NSRange(location: 5, length: 3))
         var clip = "👨‍👩‍👧🏾‍👦\r\n\r\n\t  $%\\"
@@ -179,13 +279,111 @@ struct SessionTests {
         expect(field.edits.count == 2)
     }
 
+    func pendingPauseAndPresenterBoundary() throws {
+        for field in [Field(), braveField()] {
+            let run = try field.start("A. B", presenter: true)
+            field.behavior = .ignore
+            run.tick()
+            run.togglePause()
+            field.state = try field.state.inserting("A")
+            run.tick() // A paused run can verify an outstanding write.
+            run.tick()
+            expect(run.phase == .paused && run.position == 1 && field.edits.count == 1)
+
+            run.togglePause()
+            run.tick()
+            run.nextSentence() // The period has not appeared yet.
+            run.togglePause()
+            run.tick()
+            expect(run.phase == .paused && run.position == 1 && field.edits.count == 2)
+            field.state = try field.state.inserting(".")
+            field.behavior = .normal
+            run.tick()
+            run.togglePause()
+            run.tick()
+            expect(run.phase == .waiting && run.position == 2 && field.state.text == "A.")
+
+            run.nextSentence()
+            run.tick()
+            run.tick()
+            expect(run.phase == .completed && field.state.text == "A. B")
+            let expected: [LiteralEdit] = field.capabilities.preferValueWhenEmpty
+                ? [.setValue("A"), .setValue("A."), .setValue("A. "), .setValue("A. B")]
+                : [.replaceSelection("A"), .replaceSelection("."), .replaceSelection(" "), .replaceSelection("B")]
+            expect(field.edits == expected)
+        }
+    }
+
+    func pendingStopsIgnoreLateResults() throws {
+        for terminal in [TypingSession.Phase.cancelled, .stopped(.focus), .stopped(.editNotObserved)] {
+            for field in [Field(), braveField()] {
+                let run = try field.start("A. B", presenter: true)
+                run.tick()
+                field.behavior = .ignore
+                run.tick()
+                if terminal == .cancelled { run.cancel() }
+                if terminal == .stopped(.focus) { run.lostFocus() }
+                if terminal == .stopped(.editNotObserved) {
+                    for _ in 0..<15 { run.tick() }
+                }
+                expect(run.phase == terminal && run.position == 1)
+                field.state = try field.state.inserting(".")
+                field.behavior = .normal
+                run.tick()
+                run.nextSentence()
+                run.togglePause()
+                run.tick()
+                expect(run.phase == terminal && run.position == 1 && field.state.text == "A.")
+                let expected: [LiteralEdit] = field.capabilities.preferValueWhenEmpty
+                    ? [.setValue("A"), .setValue("A.")] : [.replaceSelection("A"), .replaceSelection(".")]
+                expect(field.edits == expected)
+            }
+        }
+    }
+
+    func pendingSelectionChanges() throws {
+        // A changed selection invalidates both stale and updated text readbacks.
+        for text in ["A", "AB"] {
+            for length in [0, 1] {
+                for field in [Field(), braveField()] {
+                    let run = try field.start("ABC")
+                    run.tick()
+                    field.behavior = .ignore
+                    run.tick()
+                    if length == 1 { run.togglePause() }
+                    field.state = FieldState(text: text, selection: NSRange(location: 0, length: length))
+                    run.tick()
+                    expect(run.phase == .stopped(text == "AB" ? .caretUnverified : .unverified))
+                    expect(run.position == 1 && field.edits.count == 2)
+                }
+            }
+        }
+    }
+
+    func sameLengthNormalizationStops() throws {
+        let original = "\u{212B}", normalized = "\u{00C5}"
+        expect(original == normalized && !original.utf8.elementsEqual(normalized.utf8))
+        for field in [Field(), braveField()] {
+            let run = try field.start(original + "x")
+            field.behavior = .ignore
+            run.tick()
+            let requested = try field.state.inserting(original)
+            field.state = try field.state.inserting(normalized)
+            expect(field.state.selection == requested.selection && field.state != requested)
+            run.tick()
+            expect(run.phase == .stopped(.unverified) && run.position == 0)
+            expect(field.edits.count == 1)
+        }
+    }
+
     func stopsOnSilentDropRejectionOrNormalization() throws {
         for behavior in [Field.Behavior.ignore, .reject, .normalize] {
             let field = Field()
             field.behavior = behavior
             let session = try field.start("e\u{301}x")
             for _ in 0..<10 { session.tick() }
-            expect(session.phase == .stopped(behavior == .reject ? .rejected : .unverified))
+            let reason: StopReason = behavior == .reject ? .rejected : (behavior == .ignore ? .editNotObserved : .unverified)
+            expect(session.phase == .stopped(reason))
             expect(field.edits.count == 1)
             expect(session.position == 0)
         }

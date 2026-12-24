@@ -36,7 +36,7 @@ Turn on **Presenter Mode** between runs. It's off by default. When **Next** appe
 
 Rewind works while typing, paused or waiting at **Next**. Even with Presenter Mode off, it only removes the current take, including leading whitespace. At **Replay**, press **⌃⌥⌘→** to repeat it. You can't rewind into earlier sentences or after a run ends.
 
-Start with a single caret. Rewind stops if the take replaced a selection, has no verified text yet, has an edit pending or can't be safely removed. Check the draft and selection after a stop.
+Start with a single caret. Rewind stops if the take replaced a selection, has no verified text yet, still has a forward edit pending or can't be safely removed. If **Checking** appears, keep the caret in place. Only Cancel is available while Key Cosplay verifies the rewind. Wait for **Replay** before pressing **⌃⌥⌘→**. Early presses don't carry over.
 
 Punctuation guides sentence breaks. Unusual abbreviations and code can fool the detector. A blank line alone won't pause a take. Tags such as `[[pause]]` are ordinary text in this version.
 
@@ -68,7 +68,7 @@ Copy all of [Demo.swift](Tests/Fixtures/Demo.swift) as plain text.
 ### Browser and chatbot
 
 1. Choose **Open Offline Rehearsal…** or open [chat.html](Tests/Fixtures/chat.html). Start in **Text area**. Check **Visible whitespace**. **Would send** and **Tab keys** should stay at zero.
-2. **In Brave**, a notice about hidden text fields means the first press typed nothing. Check the caret and press **⌃⌥⌘V** again within **20 seconds**. Key Cosplay temporarily asks Brave to expose its page to Accessibility. It tries to restore the previous state at timeout, cancellation, focus loss or run completion.
+2. **In Brave**, a notice about hidden text fields means the first press typed nothing. Key Cosplay temporarily asks Brave to expose its page to Accessibility. Wait a moment, click the empty text area and press **⌃⌥⌘V** again within **20 seconds**. The field check and setup must finish within that original window. Early retries don't extend it. Use **Cancel** in the menu or **⌃⌥⌘X** to end preparation. Key Cosplay tries to restore the previous state at timeout, cancellation, focus loss or run completion.
 3. Click **Reset both**, start again and switch to **Contenteditable** mid-run. The second field should stay empty. Try it separately.
 4. In a chatbot, use an empty draft and harmless text. Leave Return, Option-Return and Send untouched. Check the line breaks, then clear the draft manually. Sites may sync drafts. Avoid destinations that act on text changes alone.
 
@@ -78,18 +78,23 @@ Key Cosplay runs locally and silently. It saves timing and Presenter Mode prefer
 
 Accessibility inserts Unicode grapheme clusters directly. CRLF and CR become LF. Tabs, blank lines, spaces and punctuation stay literal. The first edit can replace a selection. Fields that only accept whole-value updates must start empty.
 
+For a multiline Brave text area with a verified empty value and caret at zero, Key Cosplay prefers writing the growing draft through Accessibility’s value setter when available. Some fields can advertise selection replacement without showing the edit. A nonempty field, even one containing just spaces, never uses whole-value updates. The method stays fixed throughout a take and any replay.
+
+After each insertion, selection or removal, Key Cosplay briefly rechecks the field only if it still reports the exact previous text and selection. It never repeats the write. A changed focus, unexpected text or mismatched caret stops the run. A browser may expose a rich editor as a text area. Only the reported plain text and selection can be verified.
+
 Key Cosplay verifies the original app, window, field, exact text and selection around edits and during pauses. Rewind checks the text again after selecting the take and immediately before deleting it. Even a replacement of the same length with the same selection will stop the run if the change is visible at that check.
 
-macOS checks and writes are separate calls. A change after the final read or a stale reply from an editor can still affect one insertion or a whole rewind. A failed rewind can leave the take selected. Inspect the draft and caret before restarting. A new run starts at the beginning of the current clipboard.
+macOS checks and writes are separate calls. A change after the final read or a stale reply from an editor can still affect one insertion or a whole rewind. A failed rewind can leave the take selected. **An edit can still arrive after a timeout, communication failure or cancellation.** Wait for the field to settle and inspect the draft and selection before restarting. A fresh Start types from the beginning of the current clipboard and can duplicate text.
 
 The app stops if it can't read the text or verify a single caret or selection. It refuses fields marked secure or protected by Accessibility. Custom editors may omit that information. Never use real credentials. Unsupported controls, multiline clips in single-line fields, clips over 256 KiB and fields over 1 MiB before or after the planned edit are refused. Sizes are measured in UTF-8 bytes.
 
-Editors may rewrite whitespace. Chat composers may show text without updating their internal draft. Live typing in external apps remains unverified. Rehearse in the actual destination with harmless text before recording.
+Editors may rewrite whitespace. Chat composers may show text without updating their internal draft. One forward-only test of an earlier rehearsal build passed in Brave's offline text area with zero send or Tab events. External rewind, other editors and the current changes still need live verification. Rehearse in the actual destination with harmless text before recording.
 
 ## Local checks
 
 - `make build` signs the app locally and verifies the staged copy strictly before creating `build/Key Cosplay.zip`. A synced folder may add Finder metadata to `build/Key Cosplay.app` that fails strict verification. The ZIP preserves the clean build. `make run` opens the existing build or builds it if absent.
 - `make test` checks sentence breaks, timing, focus, clipboard handling, Brave preparation, pause, cancel and rewind. An AppKit composer counts Return as a send attempt and Tab as navigation. Both insertion methods must preserve text with zero attempts. A regression replaces two letters while keeping the selection unchanged just before typing or rewinding. The replacement must survive and the run must stop.
+- The same suite simulates a late selection or deletion, a communication error after a change, controls and focus loss during pending edits, and a delayed Brave timer. It also checks that equivalent Unicode spellings with different bytes stop typing and rewind even when the caret stays put.
 - `make test-pasteboard` needs a working macOS pasteboard service. It uses a unique private pasteboard and leaves the general clipboard alone. `make check` runs both suites.
 - After building, use `make test-rehearsal` in a macOS desktop session. It checks both offline fields in five offscreen WebKit windows and saves images in `build/Previews/`. Simulated Return and Option-Return events must be blocked and counted in this fixture. This test says nothing about shortcuts in a live chatbot.
 

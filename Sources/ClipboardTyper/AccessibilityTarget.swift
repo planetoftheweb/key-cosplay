@@ -22,8 +22,9 @@ final class AccessibilityTarget: LiteralTarget {
 
     init(brave: BraveFocus) throws {
         guard AXIsProcessTrusted() else { throw StopReason.permission }
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-              pid != ProcessInfo.processInfo.processIdentifier else { throw StopReason.unsupported }
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { throw StopReason.unsupported }
+        let pid = front.processIdentifier
         application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, 0.3)
         do {
@@ -36,15 +37,25 @@ final class AccessibilityTarget: LiteralTarget {
         guard pid == original.pid else { throw StopReason.focus }
         let field = original.field
         AXUIElementSetMessagingTimeout(field, 0.3)
-        let role = try field.attribute(kAXRoleAttribute) as? String
-        guard role == kAXTextAreaRole || role == kAXTextFieldRole else { throw StopReason.unsupported }
+        guard let role = try field.attribute(kAXRoleAttribute) as? String,
+              role == kAXTextAreaRole || role == kAXTextFieldRole else { throw StopReason.unsupported }
         try field.checkProtection()
         let multiline = try field.attribute("AXMultiline") as? Bool
-        capabilities = FieldCapabilities(
+        capabilities = Self.fieldCapabilities(
+            bundleID: front.bundleIdentifier, role: role,
             multiline: multiline ?? (role == kAXTextAreaRole),
             replaceSelection: field.writable(kAXSelectedTextAttribute),
             setValue: field.writable(kAXValueAttribute)
         )
+    }
+
+    static func fieldCapabilities(bundleID: String?, role: String, multiline: Bool,
+                                  replaceSelection: Bool, setValue: Bool) -> FieldCapabilities {
+        // A writable AXSelectedText flag doesn't prove that insertion at a
+        // collapsed caret will take effect. Choose before the first write.
+        let braveArea = bundleID == BraveFocus.bundleIdentifier && role == kAXTextAreaRole && multiline
+        return FieldCapabilities(multiline: multiline, replaceSelection: replaceSelection,
+                                 setValue: setValue, preferValueWhenEmpty: braveArea && setValue)
     }
 
     private static func focus(in app: AXUIElement) throws -> FocusIdentity<AXUIElement> {
@@ -89,7 +100,7 @@ final class AccessibilityTarget: LiteralTarget {
         guard let value = AXValueCreate(.cfRange, &span) else { throw StopReason.selection }
         try requireWriteState(state)
         let status = AXUIElementSetAttributeValue(original.field, kAXSelectedTextRangeAttribute as CFString, value)
-        guard status == .success else { throw StopReason.rewindUnavailable }
+        try Self.requireWriteSuccess(status)
     }
 
     func insert(_ edit: LiteralEdit, expecting state: FieldState) throws {
@@ -107,7 +118,18 @@ final class AccessibilityTarget: LiteralTarget {
         // reads the selection last. AX has no atomic compare-and-set.
         try requireWriteState(state)
         let error = AXUIElementSetAttributeValue(original.field, attribute as CFString, text as CFString)
-        guard error == .success else { throw StopReason.rejected }
+        try Self.requireWriteSuccess(error)
+    }
+
+    /// A messaging failure can occur after the target has already changed.
+    /// Never try another setter or treat a missing reply as a refusal.
+    static func requireWriteSuccess(_ status: AXError) throws {
+        switch status {
+        case .success: return
+        case .attributeUnsupported, .illegalArgument: throw StopReason.rejected
+        case .apiDisabled: throw StopReason.permission
+        default: throw StopReason.writeUncertain
+        }
     }
 
     private static func range(_ value: CFTypeRef?) throws -> NSRange {

@@ -30,6 +30,7 @@ struct FieldCapabilities {
     let multiline: Bool
     let replaceSelection: Bool
     let setValue: Bool
+    var preferValueWhenEmpty = false
 }
 
 /// There is deliberately no key code, shortcut, paste or submit operation.
@@ -59,9 +60,9 @@ extension LiteralTarget {
 
 enum StopReason: Error, Equatable, LocalizedError {
     case permission, noText, clipboardChanged, unsupportedControl, tooLarge
-    case noFocusedField, noFocusedWindow, bravePrepared
+    case noFocusedField, noFocusedWindow, bravePrepared, braveWaiting, preparationEnded
     case focus, selection, fieldChanged, unreadable, unsupported, secure
-    case singleLine, notWritable, rejected, unverified, rewindUnavailable
+    case singleLine, notWritable, rejected, writeUncertain, unverified, editNotObserved, caretUnverified, rewindUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -73,6 +74,8 @@ enum StopReason: Error, Equatable, LocalizedError {
         case .noFocusedField: return "No focused field reported. Click a text area and try again."
         case .noFocusedWindow: return "Can’t verify the focused window. Select a window and try again."
         case .bravePrepared: return "Brave’s text fields were hidden. Check the caret and start again within 20 seconds."
+        case .braveWaiting: return "Brave still reports no field. Wait a moment, click the text area and start again."
+        case .preparationEnded: return "Brave preparation ended. Check the field and caret before starting again."
         case .focus: return "Focus changed. Check the original field before starting again."
         case .selection: return "Use a single caret or selection in a plain text field."
         case .fieldChanged: return "The text or caret changed. Check the field before starting again."
@@ -81,9 +84,12 @@ enum StopReason: Error, Equatable, LocalizedError {
         case .secure: return "Typing into password fields is disabled."
         case .singleLine: return "This clip has line breaks. Choose a multiline field."
         case .notWritable: return "This field can’t insert literal text here. Try an empty text area."
-        case .rejected: return "The field rejected the edit. Check the last character."
+        case .rejected: return "The field rejected the change. Check the draft and selection."
+        case .writeUncertain: return "Can’t confirm the change. It may still arrive. Check the draft and selection before restarting."
         case .rewindUnavailable: return "Can’t safely rewind this take. Check the field and selection."
-        case .unverified: return "Couldn’t verify the last edit. Check the text and caret."
+        case .unverified: return "Couldn’t verify the last edit. Wait and check the draft and selection before restarting."
+        case .editNotObserved: return "No change seen yet. A late edit is possible. Wait and check the draft and selection before restarting."
+        case .caretUnverified: return "The text matched, but the caret or selection didn’t. Check the draft before restarting."
         }
     }
 }
@@ -92,11 +98,11 @@ enum StopReason: Error, Equatable, LocalizedError {
 /// serializes control actions and ticks. A tick writes at most one grapheme.
 final class TypingSession {
     enum Phase: Equatable {
-        case typing, paused, waiting, cancelled, completed, stopped(StopReason)
+        case typing, paused, waiting, rewinding, cancelled, completed, stopped(StopReason)
 
         var active: Bool {
             switch self {
-            case .typing, .paused, .waiting: return true
+            case .typing, .paused, .waiting, .rewinding: return true
             default: return false
             }
         }
@@ -110,8 +116,14 @@ final class TypingSession {
     private var checkpoint: FieldState
     private var segmentStart = 0
     private(set) var replayReady = false
-    private var pending: FieldState?
-    private var readsLeft = 0
+    private struct Pending {
+        enum Kind { case insertion, selection, removal }
+        let kind: Kind
+        let before: FieldState
+        let after: FieldState
+        var readsLeft: Int
+    }
+    private var pending: Pending?
     private(set) var phase: Phase = .typing
     private(set) var position = 0
 
@@ -136,14 +148,15 @@ final class TypingSession {
         let remaining = try field.inserting("")
         guard remaining.text.utf8.count + plan.text.utf8.count <= FieldState.maximumBytes
             else { throw StopReason.tooLarge }
-        // Never replace a pre-existing document using the whole-value setter.
-        guard caps.replaceSelection || (caps.setValue && field.text.isEmpty) else {
-            throw StopReason.notWritable
-        }
+        // The setter is fixed for the run, including rewind. Whitespace is
+        // existing content. Never try a second setter after an uncertain edit.
+        let emptyCaret = field.text.isEmpty && field.selection == NSRange(location: 0, length: 0)
+        let canWriteValue = caps.setValue && emptyCaret
+        guard caps.replaceSelection || canWriteValue else { throw StopReason.notWritable }
         self.plan = plan
         self.presenter = presenter
         self.target = target
-        self.replaceSelection = caps.replaceSelection
+        self.replaceSelection = caps.replaceSelection && !(canWriteValue && caps.preferValueWhenEmpty)
         self.expected = field
         self.checkpoint = field
     }
@@ -177,7 +190,7 @@ final class TypingSession {
     /// Rewind only the verified segment inside the pinned field. Never use
     /// Undo, backspaces, or a search for text that might also occur elsewhere.
     func rewind() {
-        guard phase.active, !replayReady else { return }
+        guard phase.active, phase != .rewinding, !replayReady else { return }
         do {
             guard pending == nil else { throw StopReason.unverified }
             guard position > segmentStart, checkpoint.selection.length == 0,
@@ -191,26 +204,25 @@ final class TypingSession {
             guard owned.length > 0, try checkpoint.inserting(typed) == expected,
                   try selected.inserting("") == checkpoint else { throw StopReason.rewindUnavailable }
             guard phase.active else { return }
+            phase = .rewinding
             if replaceSelection {
                 try target.selectForRewind(owned, expecting: expected)
-                guard try target.checkedState() == selected else { throw StopReason.fieldChanged }
-                guard phase.active else { return }
-                try target.insert(.replaceSelection(""), expecting: selected)
+                try observe(.selection, from: expected, to: selected)
             } else {
                 // Only possible for a field which was empty at session start.
                 guard try target.checkedState() == expected else { throw StopReason.fieldChanged }
-                guard phase.active else { return }
-                try target.insert(.setValue(checkpoint.text), expecting: expected)
+                try removeTake(from: expected)
             }
-            guard try target.checkedState() == checkpoint else { throw StopReason.unverified }
-            guard phase.active else { return }
-            expected = checkpoint
-            position = segmentStart
-            replayReady = true
-            phase = .waiting
         } catch {
-            if phase.active { phase = .stopped(error as? StopReason ?? .unreadable) }
+            stop(error)
         }
+    }
+
+    private func removeTake(from before: FieldState) throws {
+        guard phase == .rewinding else { return }
+        let edit: LiteralEdit = replaceSelection ? .replaceSelection("") : .setValue(checkpoint.text)
+        try target.insert(edit, expecting: before)
+        try observe(.removal, from: before, to: checkpoint)
     }
 
     func tick() {
@@ -227,30 +239,60 @@ final class TypingSession {
             let result = try expected.inserting(literal)
             let edit: LiteralEdit = replaceSelection ? .replaceSelection(literal) : .setValue(result.text)
             try target.insert(edit, expecting: expected)
-            pending = result
-            readsLeft = 5
-            try verify(target.checkedState())
+            try observe(.insertion, from: expected, to: result)
         } catch {
-            phase = .stopped(error as? StopReason ?? .unreadable)
+            stop(error)
         }
     }
 
+    private func stop(_ error: Error) {
+        guard phase.active else { return }
+        let reason = error as? StopReason ?? .unreadable
+        phase = .stopped(pending != nil && reason == .unreadable ? .writeUncertain : reason)
+    }
+
+    /// A setter is issued once. Only the exact pre-write state permits
+    /// another read. After selecting a take, that state includes the selection.
+    private func observe(_ kind: Pending.Kind, from before: FieldState, to after: FieldState) throws {
+        guard phase.active else { return }
+        let extraReads = !replaceSelection && target.capabilities.preferValueWhenEmpty ? 12 : 5
+        pending = Pending(kind: kind, before: before, after: after, readsLeft: extraReads)
+        try verify(target.checkedState())
+    }
+
     private func verify(_ observed: FieldState) throws {
-        guard let result = pending else { return }
-        guard observed == result else {
-            // Some browser accessibility trees lag one frame. Wait briefly if
-            // nothing changed. Never retry the write or type past uncertainty.
-            guard observed == expected, readsLeft > 0 else { throw StopReason.unverified }
-            readsLeft -= 1
+        guard phase.active, var change = pending else { return }
+        guard observed == change.after else {
+            guard observed == change.before else {
+                if change.kind == .selection { throw StopReason.fieldChanged }
+                if observed.text.utf8.elementsEqual(change.after.text.utf8) { throw StopReason.caretUnverified }
+                throw StopReason.unverified
+            }
+            guard change.readsLeft > 0 else { throw StopReason.editNotObserved }
+            change.readsLeft -= 1
+            pending = change
             return
         }
-        guard phase.active else { return }
+        pending = nil
+        switch change.kind {
+        case .selection:
+            // The target checks this exact selection and text again at the
+            // deletion boundary. No other readback can authorize a deletion.
+            try removeTake(from: change.after)
+            return
+        case .removal:
+            expected = checkpoint
+            position = segmentStart
+            replayReady = true
+            phase = .waiting
+            return
+        case .insertion: break
+        }
         if position > 0, plan.steps[position - 1].pauseAfter {
             checkpoint = expected
             segmentStart = position
         }
-        expected = result
-        pending = nil
+        expected = change.after
         let boundary = plan.steps[position].pauseAfter
         position += 1
         if position == plan.steps.count {

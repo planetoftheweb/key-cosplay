@@ -21,6 +21,11 @@ private final class ComposerTarget: LiteralTarget {
         capabilities = FieldCapabilities(multiline: true, replaceSelection: selectionSetter, setValue: true)
     }
 
+    init(view: Composer, capabilities: FieldCapabilities) {
+        self.view = view
+        self.capabilities = capabilities
+    }
+
     func checkedState() throws -> FieldState {
         guard let text = view.accessibilityValue() else { throw StopReason.unreadable }
         return FieldState(text: text, selection: view.accessibilitySelectedTextRange())
@@ -42,6 +47,28 @@ private final class ComposerTarget: LiteralTarget {
 }
 
 struct AppKitTests {
+    func browserValueReplay() throws {
+        let view = Composer(frame: NSRect(x: 0, y: 0, width: 440, height: 160))
+        view.isRichText = false
+        let capabilities = AccessibilityTarget.fieldCapabilities(
+            bundleID: "com.brave.Browser", role: kAXTextAreaRole, multiline: true,
+            replaceSelection: true, setValue: true)
+        let target = ComposerTarget(view: view, capabilities: capabilities)
+        let run = try TypingSession(snapshot: "A.\r\n\r\n\t👩🏽‍💻B", presenter: true, target: target)
+        run.tick()
+        run.tick()
+        expect(run.phase == .waiting && view.string == "A.")
+        run.nextSentence()
+        for _ in 0..<4 { run.tick() }
+        expect(view.string == "A.\n\n\t👩🏽‍💻")
+        run.rewind()
+        expect(run.replayReady && view.string == "A.")
+        run.nextSentence()
+        for _ in 0..<5 { run.tick() }
+        expect(run.phase == .completed && view.string == "A.\n\n\t👩🏽‍💻B")
+        expect(view.wouldSend == 0 && view.wouldNavigate == 0)
+    }
+
     func noSubmitOrNavigation() throws {
         _ = NSApplication.shared
         let control = Composer(frame: .zero)
