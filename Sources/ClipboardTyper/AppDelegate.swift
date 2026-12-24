@@ -21,13 +21,17 @@ struct ClipboardSnapshot {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeys: GlobalHotKeys?
     private var session: TypingSession?
+    private var activePID: pid_t?
+    private let brave = BraveFocus()
     private var timer: Timer?
     private lazy var menu = StatusMenu { [weak self] action in self?.handle(action) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu.show(.ready)
         do {
-            hotKeys = try GlobalHotKeys { [weak self] action in self?.handle(action) }
+            let keys = try GlobalHotKeys { [weak self] action in self?.handle(action) }
+            hotKeys = keys
+            menu.arrows(next: keys.nextArrowAvailable, rewind: keys.rewindAvailable)
         } catch {
             menu.shortcutsUnavailable(error.localizedDescription)
         }
@@ -41,12 +45,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
         session?.cancel()
+        brave.finish()
         hotKeys = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 
     @objc private func interrupted(_ notification: Notification) {
-        guard let session else { return }
+        if notification.name == NSWorkspace.didDeactivateApplicationNotification {
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard WorkspaceFocus.shouldStop(target: activePID ?? brave.pid,
+                deactivated: app?.processIdentifier,
+                frontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier) else { return }
+        }
+        guard let session else { brave.finish(); return }
         session.lostFocus()
         update(session)
     }
@@ -57,23 +68,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 let board = NSPasteboard.general
                 let version = board.changeCount
-                let target = try AccessibilityTarget()
+                let target = try AccessibilityTarget(brave: brave)
                 let initial = try target.checkedState()
                 let text = try ClipboardSnapshot.read(board, version: version)
                 let run = try TypingSession(snapshot: text, presenter: menu.presenter, target: target,
                                             initial: initial)
+                activePID = target.pid
+                brave.beginRun(pid: target.pid)
                 session = run
                 update(run, after: 0.20)
             } catch {
+                if error as? StopReason != .bravePrepared { brave.finish() }
                 menu.show(.stopped(error.localizedDescription))
             }
             return
         }
-        guard let session else { return }
+        guard let session else {
+            if action == .cancel, brave.pid != nil {
+                brave.finish()
+                menu.show(.cancelled)
+            }
+            return
+        }
         let previous = session.phase
         switch action {
         case .pause: session.togglePause()
         case .next: session.nextSentence()
+        case .rewind:
+            timer?.invalidate()
+            session.rewind()
+            update(session)
+            return
         case .cancel: session.cancel()
         case .start: break
         }
@@ -87,16 +112,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch run.phase {
         case .typing: menu.show(.typing(run.position * 100 / run.plan.steps.count))
         case .paused: menu.show(.paused)
-        case .waiting: menu.show(.waiting)
+        case .waiting: menu.show(run.replayReady ? .replay : .waiting)
         case .cancelled: menu.show(.cancelled)
         case .completed: menu.show(.completed)
         case .stopped(let error): menu.show(.stopped(error.localizedDescription))
         }
         guard run.phase.active else {
+            activePID = nil
+            brave.finish()
             session = nil // Release clipboard text, the field contents and the AX handle.
             return
         }
-        let fire = Date(timeIntervalSinceNow: delay ?? run.nextDelay(wpm: menu.wpm))
+        let fire = Date(timeIntervalSinceNow: delay ?? run.nextDelay(settings: menu.timing))
         let next = Timer(fire: fire, interval: 0, repeats: false) { [weak self, weak run] fired in
             guard let self, let run, self.timer === fired, self.session === run else { return }
             run.tick()

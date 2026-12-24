@@ -20,9 +20,8 @@ private final class Field: LiteralTarget {
         return state
     }
 
-    func insert(_ edit: LiteralEdit, expecting selection: NSRange) throws {
-        try original.requireMatch(focus)
-        guard selection == state.selection else { throw StopReason.fieldChanged }
+    func insert(_ edit: LiteralEdit, expecting expected: FieldState) throws {
+        try requireWriteState(expected)
         edits.append(edit)
         switch behavior {
         case .ignore: return
@@ -209,6 +208,23 @@ struct SessionTests {
         expect(field.edits.isEmpty)
     }
 
+    func preflightsResultSize() throws {
+        let original = String(repeating: "a", count: 1024 * 1024 - 1)
+        let field = Field(original)
+        expect(throws: StopReason.tooLarge) { try field.start("é") }
+        expect(throws: StopReason.tooLarge) { try field.start("aX") }
+        expect(field.edits.isEmpty && field.state.text == original)
+        let oversized = Field(original + "ab", at: NSRange(location: 0, length: 3))
+        expect(throws: StopReason.tooLarge) { try oversized.start("x") }
+        expect(oversized.edits.isEmpty)
+        let replace = Field(original, at: NSRange(location: 0, length: 2))
+        let run = try replace.start("é\r\n")
+        run.tick()
+        run.tick()
+        expect(run.phase == .completed && replace.state.text.utf8.count == 1024 * 1024)
+        expect(replace.state.text.hasPrefix("é\n"))
+    }
+
     func caretMovedDuringStartupOrWait() throws {
         let field = Field("abc")
         let initial = field.state
@@ -243,7 +259,7 @@ struct SessionTests {
 
     func timingIsVariableAndBounded() {
         func delay(_ wpm: Int, _ character: String = "x", _ variation: Double = 1) -> TimeInterval {
-            TypingPace.delay(after: character, wpm: wpm, variation: variation)
+            TimingSettings(wpm: wpm).delay(after: character, next: nil, sample: (variation - 1) / 0.24)
         }
         expect(delay(75) == 0.16)
         expect(delay(50) > delay(140))

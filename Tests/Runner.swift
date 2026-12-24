@@ -30,6 +30,22 @@ func expect<T>(throws reason: StopReason, file: StaticString = #fileID, line: UI
             ("Missing or ambiguous AX selection", AppKitTests().inaccessibleOrMultipleSelectionsAreRefused),
             ("Clipboard snapshot, races and later copy", AppKitTests().clipboardSnapshotAndRaces),
             ("Distinct shortcut defaults", AppKitTests().shortcutsAreDistinct),
+            ("Brave tree request requires a new Start and restores its flag", BraveFocusTests().coldStart),
+            ("Unconfirmed and preexisting Brave state", BraveFocusTests().refusesUnsupportedAndExistingState),
+            ("Workspace interruptions", BraveFocusTests().interruptionPolicy),
+            ("AppKit guarded take and replay", AppKitTests().rewindAppKit),
+            ("Same-length edits at the AppKit write boundary", AppKitTests().sameLengthEditBeforeWrite),
+            ("Rewind while typing or paused", RewindTests().partialSentence),
+            ("Rewind a Unicode sentence at a presenter wait", RewindTests().secondSentence),
+            ("Whole-value rewind", RewindTests().wholeValue),
+            ("Protected original selection and finished runs", RewindTests().unavailable),
+            ("Changed field, text or caret before rewind", RewindTests().externalChanges),
+            ("Rewind range changed before deletion", RewindTests().selectionRaces),
+            ("Rewind with uncertain edits", RewindTests().unverifiedEdits),
+            ("Timing defaults and bounds", TimingTests().defaultsAndBounds),
+            ("Timing preferences", TimingTests().preferences),
+            ("Speed, variation and punctuation", TimingTests().cadence),
+            ("Word pauses in prose and code", TimingTests().wordPauses),
             ("Line endings and whitespace", plan.preservesWhitespaceAndNormalizesLineEndings),
             ("Rehearsal clip round trip", plan.manualRehearsalClip),
             ("Original Unicode scalars", plan.keepsGraphemesAndOriginalUnicodeScalars),
@@ -49,6 +65,11 @@ func expect<T>(throws reason: StopReason, file: StaticString = #fileID, line: UI
             ("Delayed readback", session.asyncReadbackDoesNotDuplicateAnEdit),
             ("No retries after uncertain writes", session.stopsOnSilentDropRejectionOrNormalization),
             ("Invalid content and fields", session.preflightsBeforeWriting),
+            ("Result size before the first edit", session.preflightsResultSize),
+            ("Bundled fonts load without registration", {
+                let fonts = URL(fileURLWithPath: "Resources/Fonts", isDirectory: true)
+                expect(InterfaceType(directory: fonts).ready)
+            }),
             ("Empty field restriction", session.wholeValueUpdatesOnlyStartInAnEmptyField),
             ("Variable rate", session.timingIsVariableAndBounded)
         ]

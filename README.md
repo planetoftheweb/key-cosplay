@@ -1,81 +1,102 @@
 # Key Cosplay
 
-Copy your demo text, click where it should go, and press **⌃⌥⌘V**. Key Cosplay types one visible character at a time. When the menu bar says **Done**, take a look at the draft. **You decide when to send it.**
+Copy your demo text, click where it should go and press **⌃⌥⌘V**. Key Cosplay types one character at a time. When the menu bar says **Done**, review the draft. **You decide when to send it.**
 
-This first version is a silent, local macOS menu bar app. It has no network client, clipboard history, login item, or third-party dependencies.
+**Key Cosplay never presses Return, Option-Return, Tab or a send shortcut.** It inserts line breaks and tabs directly as text. Shortcuts can mean different things in different composers, so there's no fallback to simulated keys. You handle Send.
+
+Use harmless demo text. Key Cosplay reads the whole destination field to check where each edit belongs. See [what the app can see and store](PRIVACY.md) before granting Accessibility access.
 
 ## Set it up
 
-1. If you're starting from a fresh checkout, run `make build` in the project folder first. Open `build/Key Cosplay.app` and look for the keyboard icon in the menu bar. There's no Dock window. The build also creates `build/Key Cosplay.zip` with the same app. Pick one copy to run.
-2. **You need to enable Accessibility yourself.** Open System Settings → Privacy & Security → Accessibility. Add the copy of Key Cosplay you're running with the plus button and enable it. Quit and reopen the app if macOS hasn't picked up the change. The app only checks its existing access. It doesn't change permissions, require Input Monitoring, or need access for Terminal.
-3. Click the keyboard icon to set the speed. The starting rate is **75 WPM**. The slider covers 25 to 180 WPM and works mid-run. Timing varies a little from character to character, with extra time for punctuation and line breaks. WPM is approximate.
-4. Try the [offline rehearsal](Tests/Fixtures/chat.html) before recording. It's also available from **Open Offline Rehearsal** in the menu.
+1. On macOS 13 or later, run `make build` with Apple's Command Line Tools installed. No package downloads are needed.
+2. Open `build/Key Cosplay.app` and look for the keyboard in the menu bar. There's no Dock window. Run only one copy.
+3. **Enable Accessibility yourself** in System Settings → Privacy & Security → Accessibility. Use **+** to add the copy you're running. Quit and reopen it if needed. The app doesn't grant permissions or require Input Monitoring.
 
-The build targets your Mac's processor and macOS 13 or later. It's signed locally, without a Developer ID or notarization. Moving or rebuilding it can mean you need to reselect the app in Accessibility. Speed and Presenter Mode are the only app preferences saved.
+The build targets your Mac's processor. It's signed locally without a Developer ID or notarization. This signature doesn't identify a publisher. Only grant access to a build you trust. Moving or rebuilding it may require reselecting the app in Accessibility.
 
 ## Controls
 
-Hold **Control + Option + Command** and tap one letter. The shortcuts work while your editor or composer has focus.
+Keep the caret in the target. Hold **Control + Option + Command** and tap a key, or use the menu.
 
-| Key | Menu command | What happens |
+| Key | Command | Action |
 | --- | --- | --- |
-| **V** | Type Clipboard | Capture the current text and destination. Pressing it again during a run does nothing. |
-| **P** | Pause / Resume | Stop at the current position or resume a manual pause. |
-| **N** | Next Sentence | Continue from a Presenter Mode wait. An early press doesn't carry over. |
-| **X** | Cancel | End the run. Text already inserted stays put. |
+| **V** | Type Clipboard | Capture the clipboard and field. Ignored during a run. |
+| **P** | Pause / Resume | Pause typing or resume a manual pause. |
+| **→** or **N** | Next Sentence / Replay Take | Continue from **Next** or **Replay**. Early presses don't carry over. |
+| **←** | Rewind Take | Remove the verified part of the current sentence and wait for replay. |
+| **X** | Cancel | End the run and leave the draft as it stands. |
 
-These are physical US key positions. **Option + Command + T** stays available for the existing Keyboard Maestro macro. If a shortcut is already registered, the app reports the conflict and leaves the menu controls available. Resolve the conflict and reopen Key Cosplay for global shortcuts.
+Plain arrows still move the caret, which can stop typing. Letter shortcuts use physical US key positions. **⌥⌘T** stays available for Keyboard Maestro.
 
-Turn on **Presenter Mode** before starting. The menu bar changes from a percentage to **Next** after a sentence. Explain what just happened, then press **⌃⌥⌘N**. A manual pause shows **Paused** instead. Switching the mode is disabled during a run.
+An arrow conflict leaves the other shortcuts available. A letter conflict disables global controls until you resolve it and reopen the app. The menu still works.
 
-## How it keeps the draft in place
+### Presenter Mode and retakes
 
-- It reads the clipboard's plain text once and checks the clipboard version before and after reading. A change during startup stops the run. Later copies stay on your clipboard. Key Cosplay never clears, writes, pastes from, or restores the clipboard.
-- It uses macOS Accessibility to edit the captured field directly. **It generates no keyboard events, including Return, Shift-Return, Tab, or a send shortcut.** Line endings CRLF and CR become LF. Blank lines, tabs, repeated spaces, code punctuation, and Unicode grapheme clusters are inserted literally. Multiline clips are refused in single-line fields.
-- Where supported, the first edit replaces your current selection. If the field only supports setting its whole value, it must start empty. Each subsequent update in that mode writes only the verified draft plus the next character.
-- It checks the app, window, focused field, full text, and selection before and after edits. It rechecks the caret just before writing and keeps checking during pauses. Clicking elsewhere **inside the same field**, selecting text, changing the text, or moving focus stops the run. A missing or ambiguous selection also stops it.
-- A brief notice explains a stop. The reason stays in the menu. The app can wait briefly for an unchanged field to report the last edit, but never repeats an uncertain write. Check the partial draft before restarting. Starting again uses the full current clipboard.
+Turn on **Presenter Mode** between runs. It's off by default. When **Next** appears after a sentence, explain what you just typed. Press **⌃⌥⌘→** when you're ready. The final sentence goes straight to **Done**.
+
+Rewind works while typing, paused or waiting at **Next**. Even with Presenter Mode off, it only removes the current take, including leading whitespace. At **Replay**, press **⌃⌥⌘→** to repeat it. You can't rewind into earlier sentences or after a run ends.
+
+Start with a single caret. Rewind stops if the take replaced a selection, has no verified text yet, has an edit pending or can't be safely removed. Check the draft and selection after a stop.
+
+Punctuation guides sentence breaks. Unusual abbreviations and code can fool the detector. A blank line alone won't pause a take. Tags such as `[[pause]]` are ordinary text in this version.
+
+## Typing Settings
+
+Open **Typing Settings…** from the menu bar. Click **Try it** to preview a built-in sample without reading your clipboard. Adjust timing mid-run without taking focus from your editor. **Reset timing** restores all three defaults.
+
+| Setting | Range | Default |
+| --- | --- | --- |
+| Typing speed | 25 to 180 WPM | 75 WPM |
+| Timing variation | 0 to ±60% | ±24% |
+| Word pause | 0 to 600 ms in 5 ms steps | 0 ms |
+
+WPM assumes five characters per word. Punctuation and line breaks get extra time even at zero variation. Word pause adds time once before each stretch of whitespace.
+
+Settings and the offline rehearsal follow the Mac's light or dark appearance. They share the app's [Jade 09b artwork](Resources/Jade.png). Hubot Sans, Mona Sans and Source Code Pro load from the app without system-wide installation. See [font licenses](Resources/Fonts/).
 
 ## Rehearse without sending
 
-Use [Demo.swift](Tests/Fixtures/Demo.swift) as a harmless sample. Open it as plain text in TextEdit and copy all of it. It contains two spaces after “First”, two sentences, a blank line, a real tab before `print`, an accented character, an emoji, a dollar sign, and a final line break.
+Copy all of [Demo.swift](Tests/Fixtures/Demo.swift) as plain text.
 
-### Native editor
+### TextEdit
 
-1. In TextEdit, open a new document and choose **Format → Make Plain Text** if needed. Turn on Presenter Mode and start with **⌃⌥⌘V**.
-2. Expect a wait after the first period. Press **⌃⌥⌘N** for the question, then again for the code. Check the blank line, tab, double spaces and final newline. Paste normally into a separate scratch document after **Done** to compare.
-3. Try again at 25 WPM with Presenter Mode off. Pause with **⌃⌥⌘P**, wait, resume with the same shortcut, then cancel with **⌃⌥⌘X**. The prefix should remain and no more text should appear.
-4. Start in an empty document. After a few characters, click earlier in the same line. Expect **Stopped** with no remainder at the new caret. Repeat with a selection, then switch to another window or app mid-run. The new destination should stay untouched.
+1. Open a new plain text document. Enable Presenter Mode and press **⌃⌥⌘V**. Expect **Next** after the first period.
+2. Press **⌃⌥⌘→** for the question, then **⌃⌥⌘←**. Only the question and its leading space should disappear. At **Replay**, press **⌃⌥⌘→** to repeat it. Press again at **Next** for the code. Check the double spaces, blank line, tab, emoji and final newline.
+3. Turn Presenter Mode off. Put the caret between two words in a new document and start a slow run. Press **⌃⌥⌘←** partway through the first sentence. Both original words should remain intact. Replay with **⌃⌥⌘→**, pause and resume with **⌃⌥⌘P**, then cancel with **⌃⌥⌘X**. The typed prefix should remain.
+4. On separate runs, move the caret, select text or switch apps. Expect **Stopped** and no remaining text at the new location.
 
-### Offline composer, then a chatbot draft
+### Browser and chatbot
 
-1. Open the offline rehearsal from the menu. Start in the empty **Text area**. Check the visible whitespace, including two consecutive line breaks and a tab. **Would send** and **Tab keys** should both stay at zero. The page has no submission route.
-2. Clear both fields, start again, then click **Contenteditable** partway through. Confirm the second field stays empty. Try a separate run in that field. A visible refusal means the browser didn't provide the required editing or verification support.
-3. For an actual chatbot, use an empty, unsent draft and the same harmless sample. Keep the send button and Return untouched. Check that the draft stays in the composer, inspect the line breaks, then clear the draft manually. If the app stops, inspect the partial draft and clear it before retrying. Some sites sync drafts while you type.
+1. Choose **Open Offline Rehearsal…** or open [chat.html](Tests/Fixtures/chat.html). Start in **Text area**. Check **Visible whitespace**. **Would send** and **Tab keys** should stay at zero.
+2. **In Brave**, a notice about hidden text fields means the first press typed nothing. Check the caret and press **⌃⌥⌘V** again within **20 seconds**. Key Cosplay temporarily asks Brave to expose its page to Accessibility. It tries to restore the previous state at timeout, cancellation, focus loss or run completion.
+3. Click **Reset both**, start again and switch to **Contenteditable** mid-run. The second field should stay empty. Try it separately.
+4. In a chatbot, use an empty draft and harmless text. Leave Return, Option-Return and Send untouched. Check the line breaks, then clear the draft manually. Sites may sync drafts. Avoid destinations that act on text changes alone.
 
-## Limits worth knowing
+## Privacy and limits
 
-Support depends on what each app exposes through Accessibility. A standard text area is the best starting point. Password fields, multiple selections, unreadable carets, custom code editors, canvas controls, and some browser composers may be refused. A web app may expose text visually without updating its internal draft model. If a field rewrites whitespace, autocorrects, normalizes Unicode, moves the caret, or rejects an edit, the run can stop partway through.
+Key Cosplay runs locally and silently. It saves timing and Presenter Mode preferences. It snapshots plain text once per run and never writes to your clipboard. Later copies stay intact. It reads the target's full text in memory for verification. It doesn't log, save or transmit clips or drafts.
 
-The checks and the write are separate macOS calls. A change in that small interval can affect one in-flight character. The app always writes to the original field and stops on a mismatch. It can't prevent another app from acting on text changes itself. Avoid destinations that run commands or send on content changes alone.
+Accessibility inserts Unicode grapheme clusters directly. CRLF and CR become LF. Tabs, blank lines, spaces and punctuation stay literal. The first edit can replace a selection. Fields that only accept whole-value updates must start empty.
 
-Presenter boundaries are punctuation heuristics. They handle common abbreviations, decimals, closing quotes, and several writing systems. Unusual abbreviations or code can still cause an extra or missed pause. A bare line break doesn't request a presenter pause.
+Key Cosplay verifies the original app, window, field, exact text and selection around edits and during pauses. Rewind checks the text again after selecting the take and immediately before deleting it. Even a replacement of the same length with the same selection will stop the run if the change is visible at that check.
 
-The app reads the target's full plain text in memory for verification. Clips over 256 KiB, target text over 1 MiB, and unsupported control characters are refused. Large documents or slow Accessibility responses reduce the effective speed. No clip or draft is logged or saved by Key Cosplay.
+macOS checks and writes are separate calls. A change after the final read or a stale reply from an editor can still affect one insertion or a whole rewind. A failed rewind can leave the take selected. Inspect the draft and caret before restarting. A new run starts at the beginning of the current clipboard.
 
-## Build and test locally
+The app stops if it can't read the text or verify a single caret or selection. It refuses fields marked secure or protected by Accessibility. Custom editors may omit that information. Never use real credentials. Unsupported controls, multiline clips in single-line fields, clips over 256 KiB and fields over 1 MiB before or after the planned edit are refused. Sizes are measured in UTF-8 bytes.
 
-From this folder, use the installed Apple Command Line Tools. No package downloads or Xcode project are needed.
+Editors may rewrite whitespace. Chat composers may show text without updating their internal draft. Live typing in external apps remains unverified. Rehearse in the actual destination with harmless text before recording.
 
-```sh
-make build
-make test
-make test-pasteboard
-```
+## Local checks
 
-- `make build` compiles Swift with AppKit, ApplicationServices and Carbon, draws the icon locally, checks the staged signature, and writes the app and ZIP under `build/`. The staging directory is temporary. Synced folders can add Finder metadata that affects strict signature verification, so the ZIP is created before the app is copied here.
-- `make run` opens the existing build, building it first if absent. Quit the running copy before rebuilding.
-- `make test` runs the in-process suite. It uses real AppKit text views and an in-memory pasteboard item with two formats. A composer counts Return as a send attempt and Tab as navigation. Tests verify both counters work, then require zero attempts and exact output from both literal insertion methods. No global shortcuts or cross-app permissions are used.
-- `make test-pasteboard` separately checks a unique private macOS pasteboard, including mixed formats and a later copy. It never uses your general clipboard. It requires a working pasteboard service and reports setup failures. `make check` runs both suites.
+- `make build` signs the app locally and verifies the staged copy strictly before creating `build/Key Cosplay.zip`. A synced folder may add Finder metadata to `build/Key Cosplay.app` that fails strict verification. The ZIP preserves the clean build. `make run` opens the existing build or builds it if absent.
+- `make test` checks sentence breaks, timing, focus, clipboard handling, Brave preparation, pause, cancel and rewind. An AppKit composer counts Return as a send attempt and Tab as navigation. Both insertion methods must preserve text with zero attempts. A regression replaces two letters while keeping the selection unchanged just before typing or rewinding. The replacement must survive and the run must stop.
+- `make test-pasteboard` needs a working macOS pasteboard service. It uses a unique private pasteboard and leaves the general clipboard alone. `make check` runs both suites.
+- After building, use `make test-rehearsal` in a macOS desktop session. It checks both offline fields in five offscreen WebKit windows and saves images in `build/Previews/`. Simulated Return and Option-Return events must be blocked and counted in this fixture. This test says nothing about shortcuts in a live chatbot.
 
-These automated checks do not establish compatibility with a particular editor, browser, or chatbot. Run the rehearsal above on the Mac and in the app you'll record.
+The tests don't register global shortcuts or type into other apps.
+
+## Artwork and licenses
+
+[Jade 09b](Resources/Jade.png) is the master for the app icon, settings and rehearsal. To render a separate copy from the [drawing source](Scripts/draw-jade.swift), run `swift Scripts/draw-jade.swift` from the project root. It writes `build/Jade.png`.
+
+Key Cosplay’s original code, documentation and artwork are available under the [MIT license](LICENSE). The bundled fonts retain their [separate licenses and notices](THIRD_PARTY_NOTICES.md).

@@ -1,4 +1,4 @@
-.PHONY: build test test-pasteboard check run
+.PHONY: build test test-pasteboard test-rehearsal check run
 
 build:
 	@Scripts/build
@@ -8,6 +8,11 @@ test:
 
 test-pasteboard:
 	@Scripts/test --pasteboard
+
+test-rehearsal:
+	@mkdir -p .build
+	@swiftc -swift-version 5 -module-cache-path .build/swift-cache Tests/OfflineRehearsal.swift -o .build/OfflineRehearsal
+	@.build/OfflineRehearsal
 
 check: test test-pasteboard
 

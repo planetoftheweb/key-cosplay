@@ -14,6 +14,7 @@ private final class Composer: NSTextView {
 private final class ComposerTarget: LiteralTarget {
     let view: Composer
     let capabilities: FieldCapabilities
+    var beforeWrite: (() -> Void)?
 
     init(view: Composer, selectionSetter: Bool) {
         self.view = view
@@ -25,8 +26,14 @@ private final class ComposerTarget: LiteralTarget {
         return FieldState(text: text, selection: view.accessibilitySelectedTextRange())
     }
 
-    func insert(_ edit: LiteralEdit, expecting selection: NSRange) throws {
-        guard view.accessibilitySelectedTextRange() == selection else { throw StopReason.fieldChanged }
+    func selectForRewind(_ range: NSRange, expecting state: FieldState) throws {
+        guard try checkedState() == state else { throw StopReason.fieldChanged }
+        view.setAccessibilitySelectedTextRange(range)
+    }
+
+    func insert(_ edit: LiteralEdit, expecting state: FieldState) throws {
+        beforeWrite?()
+        try requireWriteState(state)
         switch edit {
         case .replaceSelection(let literal): view.setAccessibilitySelectedText(literal)
         case .setValue(let prefix): view.setAccessibilityValue(prefix)
@@ -95,10 +102,58 @@ struct AppKitTests {
         }
     }
 
+    func rewindAppKit() throws {
+        let view = Composer(frame: NSRect(x: 0, y: 0, width: 440, height: 160))
+        view.isRichText = false
+        view.string = "keep [] end"
+        view.setSelectedRange(NSRange(location: 6, length: 0))
+        let target = ComposerTarget(view: view, selectionSetter: true)
+        let clip = "Hello.\n\n\t👋🏽 Next!"
+        let run = try TypingSession(snapshot: clip, presenter: true, target: target)
+        for _ in 0..<6 { run.tick() }
+        run.nextSentence()
+        for _ in 0..<4 { run.tick() }
+        expect(view.string == "keep [Hello.\n\n\t👋🏽] end")
+        run.rewind()
+        expect(run.replayReady && view.string == "keep [Hello.] end")
+        run.nextSentence()
+        for _ in 0..<15 { run.tick() }
+        expect(run.phase == .completed && view.string == "keep [" + clip + "] end")
+        expect(view.wouldSend == 0 && view.wouldNavigate == 0)
+    }
+
+    func sameLengthEditBeforeWrite() throws {
+        for replace in [true, false] {
+            for rewind in [true, false] {
+                let view = Composer(frame: NSRect(x: 0, y: 0, width: 440, height: 160))
+                view.isRichText = false
+                let target = ComposerTarget(view: view, selectionSetter: replace)
+                let run = try TypingSession(snapshot: "ABC", presenter: false, target: target)
+                run.tick()
+                run.tick()
+                let range = rewind && replace ? NSRange(location: 0, length: 2)
+                                              : NSRange(location: 2, length: 0)
+                // Simulate an external edit after all session checks, even
+                // the readback of the selection made for a rewind.
+                target.beforeWrite = {
+                    expect(view.string == "AB" && view.selectedRange() == range)
+                    view.string = "AX"
+                    view.setSelectedRange(range)
+                }
+                if rewind { run.rewind() } else { run.tick() }
+                expect(run.phase == .stopped(.fieldChanged))
+                expect(run.position == 2 && !run.replayReady)
+                expect(view.string == "AX" && view.selectedRange() == range)
+                expect(view.wouldSend == 0 && view.wouldNavigate == 0)
+            }
+        }
+    }
+
     func shortcutsAreDistinct() {
         let keys = TyperAction.allCases.map(\.shortcut)
-        expect(keys == ["⌃⌥⌘V", "⌃⌥⌘P", "⌃⌥⌘N", "⌃⌥⌘X"])
-        expect(Set(keys).count == keys.count)
+        expect(keys == ["⌃⌥⌘V", "⌃⌥⌘P", "⌃⌥⌘N", "⌃⌥⌘X", "⌃⌥⌘←"])
+        expect(TyperAction.nextArrowShortcut == "⌃⌥⌘→")
+        expect(Set(keys + [TyperAction.nextArrowShortcut]).count == keys.count + 1)
         expect(!keys.contains("⌥⌘T"))
     }
 

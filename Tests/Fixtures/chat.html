@@ -3,75 +3,215 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <title>Chat rehearsal · Key Cosplay</title>
   <style>
+    @font-face {font-family: Hubot; src: url("../../Resources/Fonts/HubotSans-Variable.woff2"); font-weight: 200 900}
+    @font-face {font-family: Mona; src: url("../../Resources/Fonts/MonaSans-Variable.ttf"); font-weight: 200 900}
+    @font-face {font-family: SourceCode; src: url("../../Resources/Fonts/SourceCodePro-Medium.ttf")}
     :root {
       color-scheme: light dark;
-      --bg: #f5f6f9;
-      --panel: #fff;
-      --ink: #1a2330;
-      --subtle: #495971;
-      --border: #ccd4df;
-      --accent: #116957;
-      --alert: #aa3424;
-      font: 100%/1.5 system-ui, sans-serif;
+      --page: #FDFBF6;
+      --panel: #FFFFFF;
+      --ink: #18393B;
+      --muted: #4C6364;
+      --editor: #FDFBF6;
+      --stroke: #DFE5DC;
+      --rim: #768A85;
+      --active: #00705B;
+      --mint: #075942;
+      --mint-tint: #DBF7E8;
+      --coral: #B91C1C;
+      --coral-tint: #FFE9E5;
+      --shadow: 0 3px 0 #211D4F09, 0 8px 24px #26245708;
+      font: 100%/1.5 Mona, system-ui, sans-serif;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #14161b;
-        --panel: #1f242d;
-        --ink: #f0f3fc;
-        --subtle: #b4bfd3;
-        --border: #445063;
-        --accent: #7ee0bc;
-        --alert: #ff9d8f;
+        --page: #102B2E;
+        --panel: #1C393A;
+        --ink: #F4F4EA;
+        --muted: #BCCFCA;
+        --editor: #102B2E;
+        --stroke: #365652;
+        --rim: #8DA59F;
+        --active: #60EBC0;
+        --mint: #74EBCA;
+        --mint-tint: #203337;
+        --coral: #FF8F84;
+        --coral-tint: #392427;
+        --shadow: 0 3px 0 #07071677, 0 8px 24px #07071633;
       }
     }
     * { box-sizing: border-box }
-    body { margin: 0; background: var(--bg); color: var(--ink) }
-    main { max-width: 62rem; margin: auto; padding: clamp(1rem, 4vw, 3rem) }
-    header, .counts { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; justify-content: space-between }
-    h1 { margin: 0; font-size: 1.65rem; letter-spacing: -.03em }
+    body { margin: 0; background: var(--page); color: var(--ink) }
+    main { max-width: 74rem; margin: auto; padding: clamp(1rem, 3vw, 2rem) }
+    h1, h2, h3, p { margin: 0 }
+    h1, h2 {font-family: Hubot, system-ui, sans-serif; font-variation-settings: "wdth" 104}
+    svg { flex: none }
+    .stage {
+      position: relative; isolation: isolate; overflow: hidden; border-radius: 1.5rem;
+      padding: clamp(1.4rem, 3.3vw, 2.5rem); color: #FFF;
+      background: #102B2E;
+      box-shadow: var(--shadow), inset 0 0 0 1px #4C6364;
+    }
+    .art {
+      position: absolute; z-index: -1; inset: 0 0 0 auto; width: 34%;
+      display: grid; place-items: center; pointer-events: none;
+    }
+    .art::before { content: ""; position: absolute; inset: 0 }
+    .art::before {
+      background: #096956;
+      transform: skewX(-27deg); left: 35%; right: 15%;
+      box-shadow: -10px 0 #102B2E, -50px 0 #49CCA2, -60px 0 #102B2E, -78px 0 #F1B65A;
+    }
+    .art img {
+      position: absolute; z-index: 1; width: 100%; height: 100%; object-fit: contain;
+      filter: drop-shadow(0 .55rem .5rem #130D4566);
+    }
+    .hero-copy { width: 67% }
+    .brand {
+      display: flex; align-items: center; gap: .65rem; color: #FFD07E;
+      font-size: .8rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
+    }
+    .brand::before {
+      content: ""; width: 1.2rem; height: .82rem; transform: skewX(-22deg);
+      background: #49CCA2;
+    }
+    h1 { font-size: clamp(2rem, 5vw, 3.8rem); letter-spacing: -.035em; word-spacing: .04em; line-height: 1.06; margin: .48rem 0 .65rem; font-weight: 830 }
+    h1 em { color: #FFD07E; font-weight: 780 }
+    .stage p { color: #F4F4EA; max-width: 34rem; font-size: 1rem; text-wrap: pretty }
+    .keys { display: flex; gap: .6rem .75rem; flex-wrap: wrap; margin-top: 1.35rem; color: #FDFBF6; font-size: .9rem }
+    .keys span { display: inline-flex; align-items: center; gap: .42rem; white-space: nowrap }
+    kbd {
+      font: 650 .94rem/1.25 system-ui, sans-serif; min-width: 1.6rem;
+      border-radius: .36rem; border: 1px solid #BCCFCA; padding: .11rem .27rem;
+      box-shadow: 0 2px 0 #8DA59F; background: #102B2E; color: white; text-align: center;
+    }
+    .keys span:first-child kbd { background: #FFD07E; color: #172934; border-color: #FFD07E; box-shadow: 0 2px 0 #97510A }
+    .toolbar, .counts, .title, footer { display: flex; align-items: center; gap: 1rem }
+    .toolbar { justify-content: space-between; margin: 1.4rem 0 1rem; font-size: .95rem }
+    .toolbar p { text-wrap: pretty; color: var(--muted) }
+    .toolbar b { font-weight: 670; color: var(--ink) }
     button {
-      font: inherit; color: var(--ink); background: var(--panel); cursor: pointer;
-      border: 1px solid var(--border); border-radius: .6rem; padding: .35rem .9rem;
+      display: inline-flex; align-items: center; justify-content: center; gap: .45rem; flex-shrink: 0;
+      padding: .55rem .9rem; border-radius: .7rem; font: 630 .88rem/1.45 system-ui, sans-serif;
+      background: var(--panel); border: 1px solid var(--rim); color: var(--ink); cursor: pointer;
     }
-    button:hover { border-color: var(--accent) }
-    :focus-visible, .editor:focus { outline: 3px solid var(--accent); outline-offset: 2px }
-    p { color: var(--subtle); margin: .65rem 0 1.3rem }
-    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1rem }
-    section { min-width: 0; padding: 1rem; border-radius: 1rem; border: 1px solid var(--border); background: var(--panel) }
-    h2 { margin: 0 0 .75rem; font-size: 1.1rem }
+    button:hover { border-color: var(--active); color: var(--active) }
+    :focus-visible, .editor:focus { outline: 3px solid var(--active); outline-offset: 2px }
+    .fields { display: grid; gap: 1.25rem; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    section { background: var(--panel); border: 1px solid var(--stroke); border-radius: 1.2rem; padding: 1.3rem; box-shadow: var(--shadow) }
+    .title { justify-content: space-between; margin-bottom: .95rem; gap: .45rem; flex-wrap: wrap }
+    h2 { display: flex; align-items: center; gap: .6rem; font-size: 1.22rem; line-height: 1.35; letter-spacing: -.025em }
+    .title svg { color: var(--active) }
+    .focus { color: var(--active); font-size: .81rem; font-weight: 700; visibility: hidden }
+    section:has(.editor:focus) .focus { visibility: visible }
+    .input { position: relative }
     .editor, pre {
-      width: 100%; display: block; padding: .75rem; margin: 0;
-      font: 1rem/1.5 ui-monospace, monospace; tab-size: 4;
-      white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto;
-      background: var(--bg); color: var(--ink); border-radius: .55rem;
+      width: 100%; display: block; margin: 0; color: var(--ink); font: 1rem/1.55 SourceCode, ui-monospace, monospace;
+      tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto;
     }
-    .editor { height: 9rem; resize: vertical; border: 1px solid var(--border) }
-    .counts { margin: .7rem 0 1rem; font-size: .9rem; font-variant-numeric: tabular-nums }
-    strong { color: var(--accent) }
-    strong.hit { color: var(--alert) }
-    h3 { font-size: .8rem; color: var(--subtle); margin: 0 0 .3rem }
-    pre { min-height: 5rem; max-height: 12rem; font-size: .9rem }
-    pre:empty::before { content: "Empty"; color: var(--subtle); font-family: system-ui, sans-serif }
-    footer { font-size: .9rem; color: var(--subtle); margin-top: 1rem }
+    .editor {
+      height: 9rem; min-height: 5rem; border: 1px solid var(--rim); border-radius: .8rem;
+      padding: .9rem 1rem; background: var(--editor); resize: vertical; caret-color: var(--active);
+    }
+    .hint { position: absolute; top: 1rem; left: 1rem; right: 1rem; color: var(--muted); font-size: .95rem; pointer-events: none }
+    .editor:focus + .hint { visibility: hidden }
+    .counts { flex-wrap: wrap; gap: .5rem 1.6rem; margin: .95rem 0 1.1rem; color: var(--muted); font-size: .9rem }
+    .counts span { display: inline-flex; align-items: center; gap: .55rem }
+    .counts strong {
+      background: var(--mint-tint); color: var(--mint); padding: .08rem .48rem;
+      font-variant-numeric: tabular-nums; font-weight: 750; border-radius: .45rem;
+    }
+    .counts .hit { color: var(--coral); background: var(--coral-tint) }
+    h3 { border-top: 1px solid var(--stroke); padding-top: .88rem; font-size: .85rem; font-weight: 650 }
+    pre { margin-top: .42rem; min-height: 3rem; max-height: 9rem; font-size: .9rem; color: var(--active) }
+    pre:empty::before { content: "Waiting for text…"; color: var(--muted); font-family: system-ui, sans-serif }
+    footer { color: var(--muted); font-size: .86rem; justify-content: center; gap: .4rem 1.5rem; flex-wrap: wrap; margin-top: 1.25rem }
+    footer b { font-size: 1.1rem; line-height: 1; font-family: ui-monospace, monospace; color: var(--active); margin-right: .28rem }
+    @media (max-height: 820px) and (min-width: 761px) {
+      main { padding-block: 1rem }
+      .stage { padding-block: 1.35rem }
+      h1 { font-size: clamp(2rem, 4.2vw, 3.2rem) }
+      .keys { margin-top: .85rem }
+      .toolbar { margin: 1rem 0 }
+      .editor { height: 7.5rem }
+      section { padding-block: 1rem }
+      footer { margin-top: 1rem }
+    }
+    @media (max-width: 760px) {
+      .fields { grid-template-columns: minmax(0, 1fr) }
+      .toolbar { flex-wrap: wrap; gap: .7rem; margin: 1rem 0 }
+      .hero-copy { width: 100% }
+      h1 { width: 67%; font-size: clamp(2rem, 6.8vw, 3.2rem) }
+      .art { height: 8rem; width: 33%; top: .3rem }
+      .art::before { box-shadow: none; mask-image: linear-gradient(0deg, transparent, #000 42%) }
+      .stage p { margin-top: 1.5rem }
+      .keys { gap: .8rem 1rem }
+    }
+    @media (min-width: 761px) and (max-width: 1024px), (max-width: 630px) {
+      .keys { display: grid; grid-template-columns: max-content max-content; gap: .8rem 1.25rem }
+    }
+    @media (max-width: 520px) {
+      .stage, section { padding: 1rem }
+      h1 { max-width: 6em }
+      .art { height: 7.5rem; width: 40% }
+      .stage p { margin-top: 1rem }
+      .keys { font-size: .83rem; gap: .75rem .8rem }
+      .keys span { gap: .3rem }
+      footer { justify-content: flex-start }
+    }
+    @media (max-width: 365px) {
+      .keys { grid-template-columns: 1fr }
+      .focus { display: none }
+    }
   </style>
 </head>
 <body>
   <main>
-    <header>
-      <h1>Chat rehearsal</h1>
-      <button type="button" id="reset">Clear both &amp; reset</button>
+    <header class="stage">
+      <div class="art" aria-hidden="true">
+        <img src="../../Resources/Jade.png" alt="">
+      </div>
+      <div class="hero-copy">
+        <div class="brand">Key Cosplay</div>
+        <h1>Chat <em>rehearsal</em></h1>
+        <p>Copy a few lines, click a field and use Type. This offline page counts Return and Option-Return as send attempts. Nothing gets sent.</p>
+        <div class="keys" aria-label="Key Cosplay shortcuts">
+          <span><kbd aria-label="Control Option Command V">⌃⌥⌘V</kbd> Type</span>
+          <span title="Pause or resume"><kbd aria-label="Control Option Command P">⌃⌥⌘P</kbd> Pause</span>
+          <span title="Control Option Command N also works"><kbd aria-label="Control Option Command Right Arrow">⌃⌥⌘→</kbd> Next</span>
+          <span><kbd aria-label="Control Option Command Left Arrow">⌃⌥⌘←</kbd> Rewind</span>
+          <span><kbd aria-label="Control Option Command X">⌃⌥⌘X</kbd> Cancel</span>
+        </div>
+      </div>
     </header>
-    <p>Click a composer and start Key Cosplay. Check the spacing below and look for zeroes in both counters.<br>
-      Click the other field mid-run. Typing should stop, and the second field should stay empty.</p>
+    <div class="toolbar">
+      <p><b>Look for zeroes in both counters.</b> Switch fields mid-run to check that typing stops.</p>
+      <button type="button" id="reset">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 11a9 9 0 1 1 2.1 7M3 4v7h7"/>
+        </svg>
+        Reset both
+      </button>
+    </div>
     <div class="fields">
       <section>
-        <h2><label for="plain">Text area</label></h2>
-        <textarea id="plain" class="editor" spellcheck="false" autocomplete="off" dir="auto"></textarea>
-        <div class="counts" role="status">
+        <div class="title">
+          <h2>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 9h12M6 13h6m2 3 4-4m0 4h.01"/>
+            </svg>
+            <label for="plain">Text area</label>
+          </h2>
+          <span class="focus" aria-hidden="true">Focused</span>
+        </div>
+        <div class="input">
+          <textarea id="plain" class="editor" spellcheck="false" autocomplete="off" dir="auto"></textarea>
+          <span class="hint" aria-hidden="true">Click here to try a standard text area.</span>
+        </div>
+        <div class="counts" role="status" aria-label="Text area key counts">
           <span>Would send <strong class="enter">0</strong></span>
           <span>Tab keys <strong class="tab">0</strong></span>
         </div>
@@ -79,10 +219,21 @@
         <pre dir="auto"></pre>
       </section>
       <section>
-        <h2 id="editable-title">Contenteditable</h2>
-        <div class="editor" contenteditable="plaintext-only" spellcheck="false" role="textbox"
-             aria-multiline="true" aria-labelledby="editable-title" dir="auto"></div>
-        <div class="counts" role="status">
+        <div class="title">
+          <h2 id="editable-title">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/>
+            </svg>
+            Contenteditable
+          </h2>
+          <span class="focus" aria-hidden="true">Focused</span>
+        </div>
+        <div class="input">
+          <div class="editor" contenteditable="plaintext-only" spellcheck="false" role="textbox"
+               aria-multiline="true" aria-labelledby="editable-title" dir="auto"></div>
+          <span class="hint" aria-hidden="true">Click here to try a chat composer.</span>
+        </div>
+        <div class="counts" role="status" aria-label="Contenteditable key counts">
           <span>Would send <strong class="enter">0</strong></span>
           <span>Tab keys <strong class="tab">0</strong></span>
         </div>
@@ -90,13 +241,18 @@
         <pre dir="auto"></pre>
       </section>
     </div>
-    <footer>· space &nbsp; ⇥ tab &nbsp; ↵ line break &nbsp; ⍽ nonbreaking space<br>
-      Enter counts as a send attempt. This page stays offline and never sends anything.</footer>
+    <footer aria-label="Whitespace key">
+      <span><b>·</b> Space</span>
+      <span><b>⇥</b> Tab</span>
+      <span><b>↵</b> Line break</span>
+      <span><b>⍽</b> Nonbreaking space</span>
+    </footer>
   </main>
   <script>
     const reset = document.getElementById("reset");
     for (const section of document.querySelectorAll("section")) {
       const editor = section.querySelector(".editor");
+      const hint = section.querySelector(".hint");
       const output = section.querySelector("pre");
       const plain = editor instanceof HTMLTextAreaElement;
       let previous;
@@ -105,6 +261,7 @@
         const value = plain ? editor.value : editor.innerText;
         if (value === previous) return;
         previous = value;
+        hint.hidden = value.length > 0;
         output.textContent = value.replaceAll(" ", "·").replaceAll("\u00a0", "⍽")
           .replaceAll("\t", "⇥").replaceAll("\n", "↵\n");
         output.scrollTop = output.scrollHeight;
@@ -130,6 +287,7 @@
         }
         refresh();
       });
+      refresh();
     }
   </script>
 </body>

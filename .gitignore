@@ -9,6 +9,10 @@ xcuserdata/
 *.dSYM/
 *.app/
 *.zip
+*.bundle
+
+# Design explorations stay local. Only the selected Jade master and renderer ship.
+/Concepts/
 
 # Finder metadata and local logs
 .DS_Store
@@ -24,5 +28,10 @@ xcuserdata/
 *.key
 *.p8
 *.p12
+*.pfx
+*.cer
+*.keychain*
+.netrc
+.npmrc
 *.mobileprovision
 *.provisionprofile

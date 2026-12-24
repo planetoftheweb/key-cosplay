@@ -3,6 +3,7 @@ import Foundation
 /// Accessibility reports NSRange in UTF-16 units. Swift String equality is too
 /// forgiving here: it considers canonically equivalent spellings identical.
 struct FieldState: Equatable {
+    static let maximumBytes = 1024 * 1024
     let text: String
     let selection: NSRange
 
@@ -40,13 +41,27 @@ enum LiteralEdit: Equatable {
 protocol LiteralTarget: AnyObject {
     var capabilities: FieldCapabilities { get }
     func checkedState() throws -> FieldState
-    func insert(_ edit: LiteralEdit, expecting selection: NSRange) throws
+    func insert(_ edit: LiteralEdit, expecting state: FieldState) throws
+    func selectForRewind(_ range: NSRange, expecting state: FieldState) throws
+}
+
+extension LiteralTarget {
+    /// A same-length replacement can leave even a nonempty selection untouched.
+    /// Re-read the pinned field immediately before each target mutation.
+    func requireWriteState(_ expected: FieldState) throws {
+        guard try checkedState() == expected else { throw StopReason.fieldChanged }
+    }
+
+    func selectForRewind(_ range: NSRange, expecting state: FieldState) throws {
+        throw StopReason.rewindUnavailable
+    }
 }
 
 enum StopReason: Error, Equatable, LocalizedError {
     case permission, noText, clipboardChanged, unsupportedControl, tooLarge
+    case noFocusedField, noFocusedWindow, bravePrepared
     case focus, selection, fieldChanged, unreadable, unsupported, secure
-    case singleLine, notWritable, rejected, unverified
+    case singleLine, notWritable, rejected, unverified, rewindUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -55,6 +70,9 @@ enum StopReason: Error, Equatable, LocalizedError {
         case .clipboardChanged: return "The clipboard changed while reading. Copy the text and try again."
         case .unsupportedControl: return "The clipboard contains an unsupported control character."
         case .tooLarge: return "Try a shorter clip or a smaller document."
+        case .noFocusedField: return "No focused field reported. Click a text area and try again."
+        case .noFocusedWindow: return "Can’t verify the focused window. Select a window and try again."
+        case .bravePrepared: return "Brave’s text fields were hidden. Check the caret and start again within 20 seconds."
         case .focus: return "Focus changed. Check the original field before starting again."
         case .selection: return "Use a single caret or selection in a plain text field."
         case .fieldChanged: return "The text or caret changed. Check the field before starting again."
@@ -64,6 +82,7 @@ enum StopReason: Error, Equatable, LocalizedError {
         case .singleLine: return "This clip has line breaks. Choose a multiline field."
         case .notWritable: return "This field can’t insert literal text here. Try an empty text area."
         case .rejected: return "The field rejected the edit. Check the last character."
+        case .rewindUnavailable: return "Can’t safely rewind this take. Check the field and selection."
         case .unverified: return "Couldn’t verify the last edit. Check the text and caret."
         }
     }
@@ -88,6 +107,9 @@ final class TypingSession {
     private let target: LiteralTarget
     private let replaceSelection: Bool
     private var expected: FieldState
+    private var checkpoint: FieldState
+    private var segmentStart = 0
+    private(set) var replayReady = false
     private var pending: FieldState?
     private var readsLeft = 0
     private(set) var phase: Phase = .typing
@@ -108,7 +130,12 @@ final class TypingSession {
             }
         }
         let field = try initial ?? target.checkedState()
-        _ = try field.inserting("") // Reject invalid/split selections before the first edit.
+        // Check the whole planned edit before touching the field. Only the
+        // selected part is replaced, and CRLF has already been normalized.
+        guard field.text.utf8.count <= FieldState.maximumBytes else { throw StopReason.tooLarge }
+        let remaining = try field.inserting("")
+        guard remaining.text.utf8.count + plan.text.utf8.count <= FieldState.maximumBytes
+            else { throw StopReason.tooLarge }
         // Never replace a pre-existing document using the whole-value setter.
         guard caps.replaceSelection || (caps.setValue && field.text.isEmpty) else {
             throw StopReason.notWritable
@@ -118,6 +145,7 @@ final class TypingSession {
         self.target = target
         self.replaceSelection = caps.replaceSelection
         self.expected = field
+        self.checkpoint = field
     }
 
     func togglePause() {
@@ -129,7 +157,13 @@ final class TypingSession {
     }
 
     func nextSentence() {
-        if phase == .waiting { phase = .typing }
+        if phase == .waiting {
+            // A fresh take owns no characters until its first verified step.
+            checkpoint = expected
+            segmentStart = position
+            replayReady = false
+            phase = .typing
+        }
     }
 
     func cancel() {
@@ -138,6 +172,45 @@ final class TypingSession {
 
     func lostFocus() {
         if phase.active { phase = .stopped(.focus) }
+    }
+
+    /// Rewind only the verified segment inside the pinned field. Never use
+    /// Undo, backspaces, or a search for text that might also occur elsewhere.
+    func rewind() {
+        guard phase.active, !replayReady else { return }
+        do {
+            guard pending == nil else { throw StopReason.unverified }
+            guard position > segmentStart, checkpoint.selection.length == 0,
+                  expected.selection.length == 0 else { throw StopReason.rewindUnavailable }
+            guard try target.checkedState() == expected else { throw StopReason.fieldChanged }
+            let typed = plan.steps[segmentStart..<position].map(\.text).joined()
+            let owned = NSRange(location: checkpoint.selection.location, length: typed.utf16.count)
+            let selected = FieldState(text: expected.text, selection: owned)
+            // Prove both directions, including exact Unicode boundaries and
+            // unchanged text on each side of the range.
+            guard owned.length > 0, try checkpoint.inserting(typed) == expected,
+                  try selected.inserting("") == checkpoint else { throw StopReason.rewindUnavailable }
+            guard phase.active else { return }
+            if replaceSelection {
+                try target.selectForRewind(owned, expecting: expected)
+                guard try target.checkedState() == selected else { throw StopReason.fieldChanged }
+                guard phase.active else { return }
+                try target.insert(.replaceSelection(""), expecting: selected)
+            } else {
+                // Only possible for a field which was empty at session start.
+                guard try target.checkedState() == expected else { throw StopReason.fieldChanged }
+                guard phase.active else { return }
+                try target.insert(.setValue(checkpoint.text), expecting: expected)
+            }
+            guard try target.checkedState() == checkpoint else { throw StopReason.unverified }
+            guard phase.active else { return }
+            expected = checkpoint
+            position = segmentStart
+            replayReady = true
+            phase = .waiting
+        } catch {
+            if phase.active { phase = .stopped(error as? StopReason ?? .unreadable) }
+        }
     }
 
     func tick() {
@@ -153,7 +226,7 @@ final class TypingSession {
             let literal = plan.steps[position].text
             let result = try expected.inserting(literal)
             let edit: LiteralEdit = replaceSelection ? .replaceSelection(literal) : .setValue(result.text)
-            try target.insert(edit, expecting: expected.selection)
+            try target.insert(edit, expecting: expected)
             pending = result
             readsLeft = 5
             try verify(target.checkedState())
@@ -171,6 +244,11 @@ final class TypingSession {
             readsLeft -= 1
             return
         }
+        guard phase.active else { return }
+        if position > 0, plan.steps[position - 1].pauseAfter {
+            checkpoint = expected
+            segmentStart = position
+        }
         expected = result
         pending = nil
         let boundary = plan.steps[position].pauseAfter
@@ -182,29 +260,11 @@ final class TypingSession {
         }
     }
 
-    func nextDelay(wpm: Int, variation: Double = .random(in: 0.76...1.24)) -> TimeInterval {
+    func nextDelay(settings: TimingSettings, sample: Double = .random(in: -1...1)) -> TimeInterval {
         if pending != nil { return 0.04 }
         if phase != .typing { return 0.20 }
-        return TypingPace.delay(after: position > 0 ? plan.steps[position - 1].text : "",
-                                wpm: wpm, variation: variation)
-    }
-}
-
-enum TypingPace {
-    static let speeds = 25...180
-    static let defaultSpeed = 75
-
-    static func delay(after text: String, wpm: Int, variation: Double) -> TimeInterval {
-        let bounded = min(max(wpm, speeds.lowerBound), speeds.upperBound)
-        let interval = 60.0 / (5.0 * Double(bounded))
-        let weight: Double
-        switch text {
-        case "\n": weight = 2.1
-        case ".", "!", "?", "。", "！", "？": weight = 1.8
-        case ",", ":", ";", "，": weight = 1.35
-        case " ": weight = 0.85
-        default: weight = 1.0
-        }
-        return interval * weight * variation
+        return settings.delay(after: position > 0 ? plan.steps[position - 1].text : "",
+                              next: position < plan.steps.count ? plan.steps[position].text : nil,
+                              sample: sample)
     }
 }

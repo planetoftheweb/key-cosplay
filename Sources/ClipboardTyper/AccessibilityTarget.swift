@@ -18,13 +18,21 @@ final class AccessibilityTarget: LiteralTarget {
     private let original: FocusIdentity<AXUIElement>
     let capabilities: FieldCapabilities
 
-    init() throws {
+    var pid: pid_t { original.pid }
+
+    init(brave: BraveFocus) throws {
         guard AXIsProcessTrusted() else { throw StopReason.permission }
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               pid != ProcessInfo.processInfo.processIdentifier else { throw StopReason.unsupported }
         application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, 0.3)
-        original = try Self.focus(in: application)
+        do {
+            original = try Self.focus(in: application)
+        } catch StopReason.noFocusedField {
+            guard let front = NSWorkspace.shared.frontmostApplication,
+                  front.processIdentifier == pid else { throw StopReason.focus }
+            throw brave.prepare(application, pid: pid, bundleID: front.bundleIdentifier)
+        }
         guard pid == original.pid else { throw StopReason.focus }
         let field = original.field
         AXUIElementSetMessagingTimeout(field, 0.3)
@@ -54,7 +62,7 @@ final class AccessibilityTarget: LiteralTarget {
         guard let text = try field.attribute(kAXValueAttribute) as? String else {
             throw StopReason.unreadable
         }
-        guard text.utf8.count <= 1024 * 1024 else { throw StopReason.tooLarge }
+        guard text.utf8.count <= FieldState.maximumBytes else { throw StopReason.tooLarge }
         return try FieldState(text: text, selection: currentSelection())
     }
 
@@ -73,7 +81,18 @@ final class AccessibilityTarget: LiteralTarget {
         return selection
     }
 
-    func insert(_ edit: LiteralEdit, expecting selection: NSRange) throws {
+    func selectForRewind(_ range: NSRange, expecting state: FieldState) throws {
+        guard range.length > 0, original.field.writable(kAXSelectedTextRangeAttribute) else {
+            throw StopReason.rewindUnavailable
+        }
+        var span = CFRange(location: range.location, length: range.length)
+        guard let value = AXValueCreate(.cfRange, &span) else { throw StopReason.selection }
+        try requireWriteState(state)
+        let status = AXUIElementSetAttributeValue(original.field, kAXSelectedTextRangeAttribute as CFString, value)
+        guard status == .success else { throw StopReason.rewindUnavailable }
+    }
+
+    func insert(_ edit: LiteralEdit, expecting state: FieldState) throws {
         let attribute: String
         let text: String
         switch edit {
@@ -84,10 +103,9 @@ final class AccessibilityTarget: LiteralTarget {
             attribute = kAXValueAttribute
             text = prefix
         }
-        // Never resolve a new destination at write time, even on a race.
-        try original.requireMatch(Self.focus(in: application))
-        // Re-read the caret last. A click can move it without changing focus.
-        guard try currentSelection() == selection else { throw StopReason.fieldChanged }
+        // checkedState verifies the pinned target, protection and text, then
+        // reads the selection last. AX has no atomic compare-and-set.
+        try requireWriteState(state)
         let error = AXUIElementSetAttributeValue(original.field, attribute as CFString, text as CFString)
         guard error == .success else { throw StopReason.rejected }
     }
@@ -114,7 +132,7 @@ private extension AXUIElement {
 
     func element(_ name: String) throws -> AXUIElement {
         guard let value = try attribute(name), CFGetTypeID(value) == AXUIElementGetTypeID() else {
-            throw StopReason.focus
+            throw name == kAXFocusedUIElementAttribute ? StopReason.noFocusedField : StopReason.noFocusedWindow
         }
         return value as! AXUIElement
     }

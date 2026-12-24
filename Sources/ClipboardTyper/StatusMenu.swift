@@ -1,28 +1,26 @@
 import AppKit
 
 /// Native status menu. The only overlay is a click-through explanation on failure.
-final class StatusMenu: NSObject {
+final class StatusMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let presenterItem = NSMenuItem(title: "Presenter Mode", action: nil, keyEquivalent: "")
-    private let speedLabel = NSTextField(labelWithString: "")
-    private let speedSlider = NSSlider()
+    private let settings = SettingsModel(store: .standard)
+    private lazy var panel = TimingPanel(model: settings)
+    private let settingsItem = NSMenuItem(title: "Typing Settings…", action: nil, keyEquivalent: ",")
+    var timing: TimingSettings { settings.timing }
+    var presenter: Bool { settings.presenter }
     private var commands = [TyperAction: NSMenuItem]()
     private var warning: NSPanel?
     private var resetTimer: Timer?
     private var lastDisplay: Display?
     private var hasShortcuts = true
     private let performAction: (TyperAction) -> Void
-    private(set) var presenter = UserDefaults.standard.bool(forKey: "presenter")
-    private(set) var wpm = TypingPace.defaultSpeed
-
     init(performAction: @escaping (TyperAction) -> Void) {
         self.performAction = performAction
         super.init()
-        let saved = UserDefaults.standard.integer(forKey: "wpm")
-        if TypingPace.speeds.contains(saved) { wpm = saved }
-
+        menu.delegate = self
         menu.autoenablesItems = false
         item.menu = menu
         item.button?.imagePosition = .imageLeading
@@ -31,7 +29,8 @@ final class StatusMenu: NSObject {
         menu.addItem(.separator())
         addCommand(.start, "Type Clipboard", "play.fill")
         addCommand(.pause, "Pause", "pause.fill")
-        addCommand(.next, "Next Sentence", "forward.end.fill")
+        addCommand(.next, "Next Sentence", "arrow.right.circle.fill")
+        addCommand(.rewind, "Rewind Take", "arrow.left.circle.fill")
         addCommand(.cancel, "Cancel", "stop.fill")
         menu.addItem(.separator())
         presenterItem.target = self
@@ -39,7 +38,10 @@ final class StatusMenu: NSObject {
         presenterItem.state = presenter ? .on : .off
         presenterItem.toolTip = "Wait after each sentence until you press " + TyperAction.next.shortcut
         menu.addItem(presenterItem)
-        menu.addItem(speedControl())
+        settingsItem.target = self
+        settingsItem.action = #selector(openSettings)
+        settingsItem.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
+        menu.addItem(settingsItem)
         menu.addItem(.separator())
         let rehearsal = menu.addItem(withTitle: "Open Offline Rehearsal…", action: #selector(openRehearsal), keyEquivalent: "")
         rehearsal.target = self
@@ -66,6 +68,9 @@ final class StatusMenu: NSObject {
     private func addCommand(_ action: TyperAction, _ title: String, _ symbol: String) {
         let command = NSMenuItem(title: title, action: #selector(selected(_:)),
                                  keyEquivalent: action.shortcut.suffix(1).lowercased())
+        if action == .rewind {
+            command.keyEquivalent = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+        }
         command.keyEquivalentModifierMask = [.control, .option, .command]
         command.tag = Int(action.rawValue)
         command.target = self
@@ -74,27 +79,28 @@ final class StatusMenu: NSObject {
         menu.addItem(command)
     }
 
-    private func speedControl() -> NSMenuItem {
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 298, height: 53))
-        let label = NSTextField(labelWithString: "Typing speed")
-        label.frame = NSRect(x: 14, y: 27, width: 150, height: 18)
-        speedLabel.frame = NSRect(x: 178, y: 27, width: 106, height: 18)
-        speedLabel.alignment = .right
-        speedLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        speedLabel.textColor = .secondaryLabelColor
-        speedLabel.stringValue = "\(wpm) WPM"
-        speedSlider.frame = NSRect(x: 14, y: 3, width: 270, height: 22)
-        speedSlider.minValue = Double(TypingPace.speeds.lowerBound)
-        speedSlider.maxValue = Double(TypingPace.speeds.upperBound)
-        speedSlider.integerValue = wpm
-        speedSlider.isContinuous = true
-        speedSlider.target = self
-        speedSlider.action = #selector(speedChanged)
-        speedSlider.setAccessibilityLabel("Typing speed in words per minute")
-        [label, speedLabel, speedSlider].forEach(view.addSubview)
-        let control = NSMenuItem()
-        control.view = view
-        return control
+    func menuWillOpen(_ menu: NSMenu) {
+        presenterItem.state = presenter ? .on : .off
+        settingsItem.title = "Typing Settings…  ·  \(timing.wpm) WPM"
+        if case .ready = lastDisplay { show(.ready) }
+    }
+
+    @objc private func openSettings() {
+        panel.orderFrontRegardless()
+    }
+
+    func arrows(next: Bool, rewind: Bool) {
+        settings.nextKey = next ? TyperAction.nextArrowShortcut : TyperAction.next.shortcut
+        presenterItem.toolTip = "Wait for " + settings.nextKey + " after each sentence."
+        if !rewind {
+            commands[.rewind]?.keyEquivalent = ""
+            commands[.rewind]?.toolTip = "Left arrow shortcut unavailable. Choose this menu item to rewind."
+        }
+        if next {
+            commands[.next]?.keyEquivalent = String(UnicodeScalar(NSRightArrowFunctionKey)!)
+            commands[.next]?.toolTip = "Also available with " + TyperAction.next.shortcut
+        }
+        show(.ready)
     }
 
     @objc private func selected(_ sender: NSMenuItem) {
@@ -102,16 +108,9 @@ final class StatusMenu: NSObject {
     }
 
     @objc private func togglePresenter() {
-        presenter.toggle()
+        settings.presenter.toggle()
         presenterItem.state = presenter ? .on : .off
-        UserDefaults.standard.set(presenter, forKey: "presenter")
         show(.ready)
-    }
-
-    @objc private func speedChanged() {
-        wpm = speedSlider.integerValue
-        speedLabel.stringValue = "\(wpm) WPM"
-        UserDefaults.standard.set(wpm, forKey: "wpm")
     }
 
     @objc private func openRehearsal() {
@@ -122,19 +121,20 @@ final class StatusMenu: NSObject {
 
     func shortcutsUnavailable(_ reason: String) {
         hasShortcuts = false
+        settings.nextKey = "Next Sentence"
         commands.values.forEach { $0.keyEquivalent = "" }
         presenterItem.toolTip = "Wait after each sentence until you choose Next Sentence."
         show(.stopped(reason))
     }
 
     enum Display: Equatable {
-        case ready, typing(Int), paused, waiting, completed, cancelled, stopped(String)
+        case ready, typing(Int), paused, waiting, replay, completed, cancelled, stopped(String)
     }
 
     func show(_ display: Display) {
         if lastDisplay == display {
             switch display {
-            case .typing, .paused, .waiting: return
+            case .typing, .paused, .waiting, .replay: return
             default: break
             }
         }
@@ -153,7 +153,7 @@ final class StatusMenu: NSObject {
             if !hasShortcuts {
                 text = "Shortcuts unavailable. Use the controls in this menu."
             } else if presenter {
-                text = "Focus a field and press \(TyperAction.start.shortcut).\nUse \(TyperAction.next.shortcut) after each sentence."
+                text = "Focus a field and press \(TyperAction.start.shortcut).\nUse \(settings.nextKey) after each sentence."
             } else {
                 text = "Copy text, focus a field and press \(TyperAction.start.shortcut).\nYou decide when to send."
             }
@@ -171,8 +171,13 @@ final class StatusMenu: NSObject {
             active = true
             badge = "Next"
             symbol = "forward.end.circle.fill"
-            text = hasShortcuts ? "Waiting for you. Press \(TyperAction.next.shortcut)\nto type the next sentence."
+            text = hasShortcuts ? "Waiting for you. Press \(settings.nextKey)\nto type the next sentence."
                                 : "Waiting for you. Choose Next Sentence to continue."
+        case .replay:
+            active = true
+            badge = "Replay"
+            symbol = "arrow.counterclockwise.circle.fill"
+            text = "Take removed. Use \(settings.nextKey) to replay it."
         case .completed:
             badge = "Done"
             symbol = "checkmark.circle.fill"
@@ -192,14 +197,17 @@ final class StatusMenu: NSObject {
         item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Key Cosplay")
         item.button?.title = badge.isEmpty ? "" : " " + badge
         item.button?.toolTip = "Key Cosplay\n" + text
+        if settings.runActive != active { settings.runActive = active }
         commands[.start]?.isEnabled = !active
+        commands[.rewind]?.isEnabled = active && display != .replay
         commands[.pause]?.isEnabled = active
         commands[.pause]?.title = "Pause"
         commands[.pause]?.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)
         commands[.cancel]?.isEnabled = active
         commands[.next]?.isEnabled = false
         presenterItem.isEnabled = !active
-        if case .waiting = display {
+        commands[.next]?.title = display == .replay ? "Replay Take" : "Next Sentence"
+        if display == .waiting || display == .replay {
             commands[.pause]?.isEnabled = false
             commands[.next]?.isEnabled = true
         }
