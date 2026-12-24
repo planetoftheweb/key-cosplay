@@ -88,8 +88,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 update(run, after: 0.20)
             } catch {
                 brave.startFailed(error)
-                let reason = error.localizedDescription
-                menu.show(brave.preparationID == nil ? .stopped(reason) : .preparing(reason))
+                if let reason = error as? StopReason, brave.preparationID != nil {
+                    menu.show(.preparing(reason))
+                } else {
+                    menu.show(.stopped(error.localizedDescription))
+                }
             }
             return
         }

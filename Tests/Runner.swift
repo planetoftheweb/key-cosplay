@@ -24,14 +24,20 @@ func expect<T>(throws reason: StopReason, file: StaticString = #fileID, line: UI
     static func main() {
         let plan = TypingPlanTests()
         let session = SessionTests()
-        var tests: [(String, () throws -> Void)] = [
+        let composerTests: [(String, () throws -> Void)] = [
             ("Native Enter-to-submit fixture", AppKitTests().noSubmitOrNavigation),
             ("Native same-field caret movement and selection", AppKitTests().caretOrSelectionMovedInOriginalView),
-            ("Missing or ambiguous AX selection", AppKitTests().inaccessibleOrMultipleSelectionsAreRefused),
             ("Clipboard snapshot, races and later copy", AppKitTests().clipboardSnapshotAndRaces),
+            ("AppKit multiline replay with the Brave setter policy", AppKitTests().browserValueReplay),
+            ("AppKit guarded take and replay", AppKitTests().rewindAppKit),
+            ("Same-length edits at the AppKit write boundary", AppKitTests().sameLengthEditBeforeWrite)
+        ]
+        var tests: [(String, () throws -> Void)] = [
+            ("Missing or ambiguous AX selection", AppKitTests().inaccessibleOrMultipleSelectionsAreRefused),
             ("Distinct shortcut defaults", AppKitTests().shortcutsAreDistinct),
             ("Brave tree request requires a new Start and restores its flag", BraveFocusTests().coldStart),
             ("Early Brave retries keep the original deadline", BraveFocusTests().earlyRetryKeepsOriginalDeadline),
+            ("Preparation expiry preserves a late retry warning", BraveFocusTests().lateRetryWarning),
             ("Brave deadline survives a delayed timer", BraveFocusTests().deadlineSurvivesDelayedTimer),
             ("Expired or cancelled captures cannot start", BraveFocusTests().invalidatedCaptureCannotStart),
             ("Brave flag and deadline rechecked at handoff", BraveFocusTests().rechecksPreparedFlagBeforeStarting),
@@ -41,11 +47,10 @@ func expect<T>(throws reason: StopReason, file: StaticString = #fileID, line: UI
             ("Empty Brave area with ineffective selected-text writes", session.braveEmptyArea),
             ("Brave value preference limited to empty multiline areas", session.braveScope),
             ("Delayed Brave readback without duplicate writes", session.braveDelayedReadback),
+            ("Brave missing caret after insertion and strict follow-up", session.braveMissingCaret),
+            ("Missing caret outside verified Brave text", session.missingCaretLimits),
             ("Unverified Brave edits never retry or switch setters", session.braveFailedReadback),
-            ("AppKit multiline replay with the Brave setter policy", AppKitTests().browserValueReplay),
             ("Workspace interruptions", BraveFocusTests().interruptionPolicy),
-            ("AppKit guarded take and replay", AppKitTests().rewindAppKit),
-            ("Same-length edits at the AppKit write boundary", AppKitTests().sameLengthEditBeforeWrite),
             ("Rewind while typing or paused", RewindTests().partialSentence),
             ("Rewind a Unicode sentence at a presenter wait", RewindTests().secondSentence),
             ("Whole-value rewind", RewindTests().wholeValue),
@@ -61,6 +66,9 @@ func expect<T>(throws reason: StopReason, file: StaticString = #fileID, line: UI
             ("Timing defaults and bounds", TimingTests().defaultsAndBounds),
             ("Timing preferences", TimingTests().preferences),
             ("Speed, variation and punctuation", TimingTests().cadence),
+            ("Average interval at 142 WPM with ±24% variation", TimingTests().variationAverage),
+            ("Verification counts toward cadence without catch-up", session.verificationTiming),
+            ("Uneven editor latency can bunch two visible characters", session.unevenVisibility),
             ("Word pauses in prose and code", TimingTests().wordPauses),
             ("Line endings and whitespace", plan.preservesWhitespaceAndNormalizesLineEndings),
             ("Rehearsal clip round trip", plan.manualRehearsalClip),
@@ -93,8 +101,12 @@ func expect<T>(throws reason: StopReason, file: StaticString = #fileID, line: UI
             ("Empty field restriction", session.wholeValueUpdatesOnlyStartInAnEmptyField),
             ("Variable rate", session.timingIsVariableAndBounded)
         ]
-        if CommandLine.arguments.contains("--pasteboard") {
-            tests = [("Private macOS pasteboard integration", AppKitTests().privatePasteboardIntegration)]
+        if !CommandLine.arguments.contains("--synthetic") {
+            if CommandLine.arguments.contains("--pasteboard") {
+                tests = [("Private macOS pasteboard integration", AppKitTests().privatePasteboardIntegration)]
+            } else {
+                tests = composerTests + tests
+            }
         }
         for (name, test) in tests {
             let before = failures

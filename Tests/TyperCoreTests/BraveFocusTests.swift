@@ -12,7 +12,8 @@ struct BraveFocusTests {
                                          write: { active = $0; return .success })
             request.startFailed(result)
             expect(result == reason && active && request.preparationID != nil)
-            let display = StatusMenu.Display.preparing(result.localizedDescription)
+            let display = StatusMenu.Display.preparing(result)
+            expect(display.warningAction == (reason == .braveWaiting ? .show : .clear))
             expect(Set(TyperAction.allCases.filter(display.allows)) == [.start, .cancel])
         }
         let id = request.preparationID
@@ -21,6 +22,35 @@ struct BraveFocusTests {
         expect(throws: StopReason.preparationEnded) { try request.beginRun(pid: 9, preparationID: id) }
         expect(!StatusMenu.Display.ready.allows(.cancel) && !StatusMenu.Display.cancelled.allows(.cancel))
         expect(TyperAction.allCases.filter(StatusMenu.Display.rewinding.allows) == [.cancel])
+        for failure in [StopReason.focus, .selection, .noFocusedField, .preparationEnded, .writeUncertain] {
+            expect(StatusMenu.Display.stopped(failure.localizedDescription).warningAction == .show)
+        }
+    }
+
+    func lateRetryWarning() {
+        var clock: TimeInterval = 0
+        let request = BraveFocus(now: { clock })
+        var active = false
+        var display = StatusMenu.Display.ready
+        func start() {
+            let reason = request.prepare(pid: 9, bundleID: BraveFocus.bundleIdentifier,
+                                         read: { active }, write: { active = $0; return .success })
+            request.startFailed(reason)
+            display = .preparing(reason)
+        }
+        request.onExpiration = { display = .ready }
+        start()
+        expect(display.warningAction == .clear)
+        let id = request.preparationID
+        clock = 19.99
+        start()
+        expect(display == .preparing(.braveWaiting) && display.warningAction == .show)
+        clock = 20
+        request.expireIfNeeded()
+        expect(display == .ready && display.warningAction == .preserve)
+        expect(!active && request.preparationID == nil && !display.allows(.cancel))
+        expect(throws: .preparationEnded) { try request.beginRun(pid: 9, preparationID: id) }
+        expect(StatusMenu.Display.typing(0).warningAction == .clear)
     }
 
     func coldStart() throws {

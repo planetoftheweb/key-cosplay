@@ -50,7 +50,9 @@ Open **Typing Settings…** from the menu bar. Click **Try it** to preview a bui
 | Timing variation | 0 to ±60% | ±24% |
 | Word pause | 0 to 600 ms in 5 ms steps | 0 ms |
 
-WPM assumes five characters per word. Punctuation and line breaks get extra time even at zero variation. Word pause adds time once before each stretch of whitespace.
+WPM assumes five characters per word. At 142 WPM, a letter gets about 85 ms. With ±24% variation, that ranges from 64 to 105 ms and averages the same 85 ms. Punctuation and line breaks get extra time. Word pause adds time once before each stretch of whitespace.
+
+Key Cosplay counts verification time toward each character’s delay. It leaves at least 10 ms before the next step and doesn’t carry a missed deadline into later steps. If the editor takes a while to show one letter and displays the next right away, they can appear close together. Slow fields can still lower the rate. The 200 ms startup delay matters more on a short clip.
 
 Settings and the offline rehearsal follow the Mac's light or dark appearance. They share the app's [Jade 09b artwork](Resources/Jade.png). Hubot Sans, Mona Sans and Source Code Pro load from the app without system-wide installation. See [font licenses](Resources/Fonts/).
 
@@ -68,7 +70,7 @@ Copy all of [Demo.swift](Tests/Fixtures/Demo.swift) as plain text.
 ### Browser and chatbot
 
 1. Choose **Open Offline Rehearsal…** or open [chat.html](Tests/Fixtures/chat.html). Start in **Text area**. Check **Visible whitespace**. **Would send** and **Tab keys** should stay at zero.
-2. **In Brave**, a notice about hidden text fields means the first press typed nothing. Key Cosplay temporarily asks Brave to expose its page to Accessibility. Wait a moment, click the empty text area and press **⌃⌥⌘V** again within **20 seconds**. The field check and setup must finish within that original window. Early retries don't extend it. Use **Cancel** in the menu or **⌃⌥⌘X** to end preparation. Key Cosplay tries to restore the previous state at timeout, cancellation, focus loss or run completion.
+2. **In Brave**, a circular arrow in the menu bar means the first press typed nothing. Brave didn’t report a field, so Key Cosplay asked it to expose the page to Accessibility. The instructions stay in the menu and tooltip. Check the caret and press **⌃⌥⌘V** again within **20 seconds**. Only a fresh press can confirm which field you meant. Setup must finish within that original window. An early retry with no field shows a warning and doesn’t extend the deadline. Use **Cancel** or **⌃⌥⌘X** to end preparation. Key Cosplay tries to restore the previous state at timeout, cancellation, focus loss or run completion.
 3. Click **Reset both**, start again and switch to **Contenteditable** mid-run. The second field should stay empty. Try it separately.
 4. In a chatbot, use an empty draft and harmless text. Leave Return, Option-Return and Send untouched. Check the line breaks, then clear the draft manually. Sites may sync drafts. Avoid destinations that act on text changes alone.
 
@@ -80,7 +82,11 @@ Accessibility inserts Unicode grapheme clusters directly. CRLF and CR become LF.
 
 For a multiline Brave text area with a verified empty value and caret at zero, Key Cosplay prefers writing the growing draft through Accessibility’s value setter when available. Some fields can advertise selection replacement without showing the edit. A nonempty field, even one containing just spaces, never uses whole-value updates. The method stays fixed throughout a take and any replay.
 
-After each insertion, selection or removal, Key Cosplay briefly rechecks the field only if it still reports the exact previous text and selection. It never repeats the write. A changed focus, unexpected text or mismatched caret stops the run. A browser may expose a rich editor as a text area. Only the reported plain text and selection can be verified.
+After each insertion, selection or removal, Key Cosplay briefly rechecks the field if it still reports the exact previous text and selection. It never repeats the write. A changed focus, unexpected text or mismatched caret stops the run.
+
+After a whole-value insertion in Brave, the new text can match exactly while both selection reports are missing. If a verification read is still available, Key Cosplay uses one after 40 ms. If this happens on the last allowed read, typing stops immediately. The follow-up must confirm the original target, exact new text and expected caret. A missing, conflicting or moved caret then stops the run.
+
+A browser may expose a rich editor as a text area. Only the reported plain text and selection can be verified.
 
 Key Cosplay verifies the original app, window, field, exact text and selection around edits and during pauses. Rewind checks the text again after selecting the take and immediately before deleting it. Even a replacement of the same length with the same selection will stop the run if the change is visible at that check.
 
@@ -93,6 +99,7 @@ Editors may rewrite whitespace. Chat composers may show text without updating th
 ## Local checks
 
 - `make build` signs the app locally and verifies the staged copy strictly before creating `build/Key Cosplay.zip`. A synced folder may add Finder metadata to `build/Key Cosplay.app` that fails strict verification. The ZIP preserves the clean build. `make run` opens the existing build or builds it if absent.
+- `Scripts/test --synthetic` runs the checks without creating a native composer or accessing a pasteboard. It includes simulated Brave selection gaps, focus changes and verification timing at 142 WPM.
 - `make test` checks sentence breaks, timing, focus, clipboard handling, Brave preparation, pause, cancel and rewind. An AppKit composer counts Return as a send attempt and Tab as navigation. Both insertion methods must preserve text with zero attempts. A regression replaces two letters while keeping the selection unchanged just before typing or rewinding. The replacement must survive and the run must stop.
 - The same suite simulates a late selection or deletion, a communication error after a change, controls and focus loss during pending edits, and a delayed Brave timer. It also checks that equivalent Unicode spellings with different bytes stop typing and rewind even when the caret stays put.
 - `make test-pasteboard` needs a working macOS pasteboard service. It uses a unique private pasteboard and leaves the general clipboard alone. `make check` runs both suites.

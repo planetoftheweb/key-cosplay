@@ -7,6 +7,7 @@ private final class Field: LiteralTarget {
     lazy var focus = original
     var state: FieldState
     var edits = [LiteralEdit]()
+    var missingCaret = false
     var behavior: Behavior = .normal
     enum Behavior { case normal, ignore, ignoreSelection, reject, normalize, stealFocus }
 
@@ -23,6 +24,16 @@ private final class Field: LiteralTarget {
 
     func checkedState() throws -> FieldState {
         try original.requireMatch(focus)
+        if missingCaret { throw StopReason.missingCaret }
+        return state
+    }
+
+    func insertionReadback(expecting result: FieldState) throws -> FieldState? {
+        try original.requireMatch(focus)
+        if missingCaret {
+            return try AccessibilityTarget.decodeState(text: state.text, selected: nil, multiple: nil,
+                                                       allowMissingCaretAfter: result)
+        }
         return state
     }
 
@@ -140,6 +151,83 @@ struct SessionTests {
             for _ in 0..<20 { run.tick() }
             expect(run.phase == .stopped(reason) && run.position == 0)
             expect(field.state == unchanged && field.edits == [.setValue("A")])
+        }
+    }
+
+    func braveMissingCaret() throws {
+        enum Outcome: CaseIterable { case recover, missing, focus, move, rollback, cancel, rewind }
+        for outcome in Outcome.allCases {
+            let field = braveField()
+            let run = try field.start("ABC")
+            run.tick()
+            field.behavior = .ignore
+            run.tick() // B was requested but isn't visible yet.
+            let before = field.state
+            field.state = try before.inserting("B")
+            field.missingCaret = true
+            run.tick()
+            expect(run.phase == .typing && run.position == 1 && field.edits.count == 2)
+            expect(run.nextDelay(settings: .defaults) == 0.04)
+            field.behavior = .normal
+            field.missingCaret = outcome == .missing
+            let expected: TypingSession.Phase
+            switch outcome {
+            case .focus:
+                field.focus = FocusIdentity(pid: 7, window: 1, field: 12)
+                expected = .stopped(.focus)
+            case .move:
+                field.state = FieldState(text: "AB", selection: before.selection)
+                expected = .stopped(.caretUnverified)
+            case .rollback: field.state = before; expected = .stopped(.unverified)
+            case .cancel: run.cancel(); expected = .cancelled
+            case .rewind: run.rewind(); expected = .stopped(.unverified)
+            case .missing: expected = .stopped(.missingCaret)
+            case .recover: expected = .typing
+            }
+            run.tick()
+            expect(run.phase == expected && field.edits == [.setValue("A"), .setValue("AB")])
+            field.focus = field.original
+            field.missingCaret = false
+            run.tick()
+            if outcome == .recover {
+                expect(run.phase == .completed && field.edits.count == 3 && field.state.text == "ABC")
+            } else {
+                expect(run.phase == expected && run.position == 1 && field.edits.count == 2)
+            }
+        }
+    }
+
+    func missingCaretLimits() throws {
+        let late = braveField()
+        late.behavior = .ignore
+        let delayed = try late.start("AB")
+        for _ in 0..<12 { delayed.tick() }
+        late.state = try late.state.inserting("A")
+        late.missingCaret = true
+        delayed.tick() // Last permitted poll can't extend the budget.
+        expect(delayed.phase == .stopped(.missingCaret) && late.edits.count == 1)
+
+        for field in [braveField(), Field()] {
+            field.missingCaret = true
+            expect(throws: .missingCaret) { try field.start("AB") }
+            field.missingCaret = false
+            let run = try field.start("AB")
+            run.tick()
+            field.missingCaret = true
+            run.tick()
+            expect(run.phase == .stopped(.missingCaret) && field.edits.count == 1)
+        }
+        for field in [braveField(), Field(), Field(replace: false)] {
+            field.behavior = .ignore
+            let run = try field.start("\u{212B}B")
+            run.tick()
+            // Brave has equivalent but byte-different text. Other setters
+            // must refuse even an exact result without a caret.
+            let text = field.capabilities.preferValueWhenEmpty ? "\u{00C5}" : "\u{212B}"
+            field.state = try field.state.inserting(text)
+            field.missingCaret = true
+            run.tick()
+            expect(run.phase == .stopped(.missingCaret) && field.edits.count == 1)
         }
     }
 
@@ -464,5 +552,60 @@ struct SessionTests {
         expect(delay(0) == delay(25))
         expect(delay(75, ".") > delay(75))
         expect(delay(75, "x", 0.76) < delay(75, "x", 1.24))
+    }
+
+    func verificationTiming() throws {
+        let settings = TimingSettings(wpm: 142, variationPercent: 24, wordPauseMS: 0)
+        let clip = "We can type this short sentence, then take a break."
+        for delayed in [false, true] {
+            let field = braveField()
+            if delayed { field.behavior = .ignore }
+            let run = try field.start(clip)
+            var clock = 0.20
+            for ch in clip {
+                run.tick(at: clock)
+                clock += 0.004 // Simulated synchronous work per character.
+                if delayed {
+                    let poll = run.nextDelay(settings: settings, now: clock)
+                    expect(poll == 0.04)
+                    clock += poll
+                    field.state = try field.state.inserting(String(ch))
+                    run.tick(at: clock)
+                }
+                if run.phase.active { clock += run.nextDelay(settings: settings, sample: 0, now: clock) }
+            }
+            expect(run.phase == .completed && field.edits.count == clip.count && field.state.text == clip)
+            // 50 gaps, including nine spaces and a comma. Only the final
+            // verification extends the total beyond the planned intervals.
+            let planned = (50.0 - 9 * 0.15 + 0.35) * 12 / 142
+            expect(abs(clock - (0.20 + planned + (delayed ? 0.044 : 0.004))) < 1e-9)
+        }
+        let run = try braveField().start("A BC")
+        run.tick(at: 0)
+        let pauses = TimingSettings(wpm: 142, wordPauseMS: 250)
+        expect(run.nextDelay(settings: pauses, sample: 0, now: 1) == 0.26)
+        run.tick(at: 1.26) // No accumulated lateness.
+        expect(abs(run.nextDelay(settings: settings, sample: 0, now: 1.26) - 0.85 * 12 / 142) < 1e-9)
+        run.togglePause()
+        expect(run.nextDelay(settings: settings, now: 5) == 0.20)
+        run.togglePause()
+        expect(abs(run.nextDelay(settings: settings, sample: 0, now: 10) - 0.85 * 12 / 142) < 1e-9)
+    }
+
+    func unevenVisibility() throws {
+        let field = braveField()
+        let run = try field.start("ABC")
+        let settings = TimingSettings(wpm: 142)
+        field.behavior = .ignore
+        run.tick(at: 0)
+        run.tick(at: 0.040)
+        field.state = try field.state.inserting("A")
+        run.tick(at: 0.080)
+        // A appeared late. An immediately visible B can be only 10 ms away.
+        expect(run.nextDelay(settings: settings, sample: 0, now: 0.080) == 0.010)
+        field.behavior = .normal
+        run.tick(at: 0.090)
+        expect(field.edits == [.setValue("A"), .setValue("AB")])
+        expect(abs(run.nextDelay(settings: settings, sample: 0, now: 0.090) - 12.0 / 142) < 1e-9)
     }
 }

@@ -42,11 +42,18 @@ enum LiteralEdit: Equatable {
 protocol LiteralTarget: AnyObject {
     var capabilities: FieldCapabilities { get }
     func checkedState() throws -> FieldState
+    /// Nil means the exact result text was present but neither selection
+    /// attribute was available. It never authorizes an edit.
+    func insertionReadback(expecting result: FieldState) throws -> FieldState?
     func insert(_ edit: LiteralEdit, expecting state: FieldState) throws
     func selectForRewind(_ range: NSRange, expecting state: FieldState) throws
 }
 
 extension LiteralTarget {
+    func insertionReadback(expecting result: FieldState) throws -> FieldState? {
+        try checkedState()
+    }
+
     /// A same-length replacement can leave even a nonempty selection untouched.
     /// Re-read the pinned field immediately before each target mutation.
     func requireWriteState(_ expected: FieldState) throws {
@@ -61,7 +68,7 @@ extension LiteralTarget {
 enum StopReason: Error, Equatable, LocalizedError {
     case permission, noText, clipboardChanged, unsupportedControl, tooLarge
     case noFocusedField, noFocusedWindow, bravePrepared, braveWaiting, preparationEnded
-    case focus, selection, fieldChanged, unreadable, unsupported, secure
+    case focus, selection, missingCaret, conflictingSelection, fieldChanged, unreadable, unsupported, secure
     case singleLine, notWritable, rejected, writeUncertain, unverified, editNotObserved, caretUnverified, rewindUnavailable
 
     var errorDescription: String? {
@@ -78,6 +85,8 @@ enum StopReason: Error, Equatable, LocalizedError {
         case .preparationEnded: return "Brave preparation ended. Check the field and caret before starting again."
         case .focus: return "Focus changed. Check the original field before starting again."
         case .selection: return "Use a single caret or selection in a plain text field."
+        case .missingCaret: return "The field didn’t report a caret. Check focus and the draft before restarting."
+        case .conflictingSelection: return "The field reported conflicting selections. Check the draft and caret before restarting."
         case .fieldChanged: return "The text or caret changed. Check the field before starting again."
         case .unreadable: return "Can’t verify this field. Try a standard text area."
         case .unsupported: return "Focus an editable text field or text area first."
@@ -112,6 +121,7 @@ final class TypingSession {
     let presenter: Bool
     private let target: LiteralTarget
     private let replaceSelection: Bool
+    private var usesBraveValue: Bool { !replaceSelection && target.capabilities.preferValueWhenEmpty }
     private var expected: FieldState
     private var checkpoint: FieldState
     private var segmentStart = 0
@@ -122,9 +132,13 @@ final class TypingSession {
         let before: FieldState
         let after: FieldState
         var readsLeft: Int
+        var awaitingCaret = false
     }
     private var pending: Pending?
-    private(set) var phase: Phase = .typing
+    private var stepStartedAt: TimeInterval?
+    private(set) var phase: Phase = .typing {
+        didSet { if phase != .typing { stepStartedAt = nil } }
+    }
     private(set) var position = 0
 
     init(snapshot: String, presenter: Bool, target: LiteralTarget, initial: FieldState? = nil) throws {
@@ -225,14 +239,15 @@ final class TypingSession {
         try observe(.removal, from: before, to: checkpoint)
     }
 
-    func tick() {
+    func tick(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard phase.active else { return }
+        if phase == .typing && pending == nil { stepStartedAt = now }
         do {
-            let observed = try target.checkedState()
             if pending != nil {
-                try verify(observed)
+                try verify()
                 return
             }
+            let observed = try target.checkedState()
             guard observed == expected else { throw StopReason.fieldChanged }
             guard phase == .typing else { return }
             let literal = plan.steps[position].text
@@ -251,19 +266,33 @@ final class TypingSession {
         phase = .stopped(pending != nil && reason == .unreadable ? .writeUncertain : reason)
     }
 
-    /// A setter is issued once. Only the exact pre-write state permits
-    /// another read. After selecting a take, that state includes the selection.
+    /// A setter is issued once. Further ticks only read until verified.
     private func observe(_ kind: Pending.Kind, from before: FieldState, to after: FieldState) throws {
         guard phase.active else { return }
-        let extraReads = !replaceSelection && target.capabilities.preferValueWhenEmpty ? 12 : 5
+        let extraReads = usesBraveValue ? 12 : 5
         pending = Pending(kind: kind, before: before, after: after, readsLeft: extraReads)
-        try verify(target.checkedState())
+        try verify()
     }
 
-    private func verify(_ observed: FieldState) throws {
+    private func verify() throws {
         guard phase.active, var change = pending else { return }
+        let observed: FieldState
+        if usesBraveValue && change.kind == .insertion && !change.awaitingCaret && change.readsLeft > 0 {
+            guard let state = try target.insertionReadback(expecting: change.after) else {
+                // Brave value insertion only. Spend one existing poll on a
+                // fresh, strict read. Even a rollback to 'before' must stop.
+                change.awaitingCaret = true
+                change.readsLeft -= 1
+                pending = change
+                return
+            }
+            observed = state
+        } else {
+            observed = try target.checkedState()
+        }
+        guard phase.active else { return }
         guard observed == change.after else {
-            guard observed == change.before else {
+            guard !change.awaitingCaret && observed == change.before else {
                 if change.kind == .selection { throw StopReason.fieldChanged }
                 if observed.text.utf8.elementsEqual(change.after.text.utf8) { throw StopReason.caretUnverified }
                 throw StopReason.unverified
@@ -302,11 +331,12 @@ final class TypingSession {
         }
     }
 
-    func nextDelay(settings: TimingSettings, sample: Double = .random(in: -1...1)) -> TimeInterval {
+    func nextDelay(settings: TimingSettings, sample: Double = .random(in: -1...1),
+                   now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval {
         if pending != nil { return 0.04 }
         if phase != .typing { return 0.20 }
         return settings.delay(after: position > 0 ? plan.steps[position - 1].text : "",
                               next: position < plan.steps.count ? plan.steps[position].text : nil,
-                              sample: sample)
+                              sample: sample, elapsed: now - (stepStartedAt ?? now))
     }
 }

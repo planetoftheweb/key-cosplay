@@ -32,7 +32,8 @@ struct TimingSettings: Equatable {
         store.set(wordPauseMS, forKey: "wordPauseMS")
     }
 
-    func delay(after text: String, next: String?, sample: Double = .random(in: -1...1)) -> TimeInterval {
+    func delay(after text: String, next: String?, sample: Double = .random(in: -1...1),
+               elapsed: TimeInterval = 0) -> TimeInterval {
         let interval = 60.0 / (5.0 * Double(wpm))
         let variation = 1 + min(1, max(-1, sample)) * Double(variationPercent) / 100
         let weight: Double
@@ -47,7 +48,10 @@ struct TimingSettings: Equatable {
         // Add the fixed pause once before the gap. Blank lines and indentation
         // still get their usual per-character timing without repeated pauses.
         let endsWord = text.last?.isWhitespace == false && next?.first?.isWhitespace == true
-        return interval * weight * variation + (endsWord ? Double(wordPauseMS) / 1000 : 0)
+        // Time spent checking this character counts toward its interval. Never
+        // carry lateness into the next step or consume an explicit word pause.
+        let remaining = max(0.010, interval * weight * variation - max(0, elapsed))
+        return remaining + (endsWord ? Double(wordPauseMS) / 1000 : 0)
     }
 }
 

@@ -67,6 +67,15 @@ final class AccessibilityTarget: LiteralTarget {
     }
 
     func checkedState() throws -> FieldState {
+        guard let state = try readState(allowMissingCaretAfter: nil) else { throw StopReason.missingCaret }
+        return state
+    }
+
+    func insertionReadback(expecting result: FieldState) throws -> FieldState? {
+        try readState(allowMissingCaretAfter: result)
+    }
+
+    private func readState(allowMissingCaretAfter result: FieldState?) throws -> FieldState? {
         try original.requireMatch(Self.focus(in: application))
         let field = original.field
         try field.checkProtection()
@@ -74,20 +83,28 @@ final class AccessibilityTarget: LiteralTarget {
             throw StopReason.unreadable
         }
         guard text.utf8.count <= FieldState.maximumBytes else { throw StopReason.tooLarge }
-        return try FieldState(text: text, selection: currentSelection())
+        let ranges = try field.attribute(kAXSelectedTextRangesAttribute)
+        let selected = try field.attribute(kAXSelectedTextRangeAttribute)
+        return try Self.decodeState(text: text, selected: selected, multiple: ranges,
+                                    allowMissingCaretAfter: result)
     }
 
-    private func currentSelection() throws -> NSRange {
-        let ranges = try original.field.attribute(kAXSelectedTextRangesAttribute)
-        let selected = try original.field.attribute(kAXSelectedTextRangeAttribute)
-        return try Self.decodeSelection(selected, multiple: ranges)
+    static func decodeState(text: String, selected: CFTypeRef?, multiple: CFTypeRef?,
+                            allowMissingCaretAfter result: FieldState? = nil) throws -> FieldState? {
+        // Only absence of both attributes can be a gap. Never discard a
+        // reported range, unexpected text, or evidence of multiple selections.
+        if selected == nil && multiple == nil {
+            if let result, text.utf8.elementsEqual(result.text.utf8) { return nil }
+            throw StopReason.missingCaret
+        }
+        return try FieldState(text: text, selection: decodeSelection(selected, multiple: multiple))
     }
 
     static func decodeSelection(_ selected: CFTypeRef?, multiple: CFTypeRef?) throws -> NSRange {
         let selection = try range(selected)
         if let value = multiple {
-            guard let ranges = value as? [AnyObject], ranges.count == 1,
-                  try range(ranges[0]) == selection else { throw StopReason.selection }
+            guard let ranges = value as? [AnyObject], ranges.count == 1 else { throw StopReason.selection }
+            guard try range(ranges[0]) == selection else { throw StopReason.conflictingSelection }
         }
         return selection
     }

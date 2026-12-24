@@ -127,6 +127,22 @@ struct AppKitTests {
         expect(throws: StopReason.selection) {
             try AccessibilityTarget.decodeSelection(caret, multiple: [caret, caret] as CFArray)
         }
+        let after = FieldState(text: "ABC", selection: decoded)
+        range.location = 2
+        let old = AXValueCreate(.cfRange, &range)!
+        expect(throws: .conflictingSelection) {
+            try AccessibilityTarget.decodeState(text: "ABC", selected: caret, multiple: [old] as CFArray,
+                                                allowMissingCaretAfter: after)
+        }
+        for ranges in [[], [caret], [caret, old]] {
+            expect(throws: .selection) {
+                try AccessibilityTarget.decodeState(text: "ABC", selected: nil, multiple: ranges as CFArray,
+                                                    allowMissingCaretAfter: after)
+            }
+        }
+        expect(throws: .missingCaret) {
+            try AccessibilityTarget.decodeState(text: "ABC", selected: nil, multiple: nil)
+        }
     }
 
     func rewindAppKit() throws {

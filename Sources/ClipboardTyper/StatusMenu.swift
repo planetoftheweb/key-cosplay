@@ -128,7 +128,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     enum Display: Equatable {
-        case ready, preparing(String), typing(Int), paused, waiting, rewinding, replay, completed, cancelled, stopped(String)
+        case ready, preparing(StopReason), typing(Int), paused, waiting, rewinding, replay, completed, cancelled, stopped(String)
+
+        enum WarningAction { case show, clear, preserve }
+
+        var warningAction: WarningAction {
+            switch self {
+            case .ready: return .preserve
+            case .preparing(.bravePrepared): return .clear
+            case .preparing, .stopped: return .show
+            default: return .clear
+            }
+        }
 
         var isPreparing: Bool {
             if case .preparing = self { return true }
@@ -156,14 +167,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     func show(_ display: Display) {
         if lastDisplay == display && display.runActive { return }
         lastDisplay = display
-        resetTimer?.invalidate()
-        warning?.orderOut(nil)
-        warning = nil
+        // Expiry resets the commands immediately. A late failed retry keeps
+        // its original six-second warning timer, even across menu refreshes.
+        if display.warningAction != .preserve || warning == nil {
+            resetTimer?.invalidate()
+            warning?.orderOut(nil)
+            warning = nil
+        }
         let text: String
         let badge: String
         var symbol = "keyboard"
         let active = display.runActive
-        var error = false
+        let error = display.warningAction == .show
         switch display {
         case .ready:
             badge = ""
@@ -175,9 +190,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 text = "Copy text, focus a field and press \(TyperAction.start.shortcut).\nYou decide when to send."
             }
         case .preparing(let reason):
-            badge = "Brave"
-            symbol = "hourglass"
-            text = reason
+            badge = ""
+            symbol = "arrow.clockwise"
+            text = reason.localizedDescription
         case .typing(let percent):
             badge = "\(percent)%"
             text = "Typing · \(percent)% complete\nKeep the caret in place."
@@ -208,7 +223,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             symbol = "stop.circle"
             text = "Cancelled. An edit in progress can still finish. Check the draft and selection."
         case .stopped(let reason):
-            error = true
             badge = "Stopped"
             symbol = "exclamationmark.triangle.fill"
             text = reason
@@ -220,6 +234,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.button?.toolTip = "Key Cosplay\n" + text
         if settings.runActive != active { settings.runActive = active }
         for (action, command) in commands { command.isEnabled = display.allows(action) }
+        commands[.start]?.title = display.isPreparing ? "Type Clipboard Again" : "Type Clipboard"
         commands[.pause]?.title = "Pause"
         commands[.pause]?.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)
         presenterItem.isEnabled = !active
@@ -228,20 +243,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             commands[.pause]?.title = "Resume"
             commands[.pause]?.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
         }
-        let notice = error || display.isPreparing
-        if notice { displayWarning(text, preparing: display.isPreparing) }
-        if !active && !badge.isEmpty {
-            resetTimer = Timer.scheduledTimer(withTimeInterval: notice ? 6 : 3, repeats: false) { [weak self] _ in
-                if notice {
+        if error { displayWarning(text, title: display.isPreparing ? "Check the caret" : "Key Cosplay stopped") }
+        // BraveFocus owns the preparation deadline, even after a failed retry.
+        if error || (!active && !badge.isEmpty) {
+            resetTimer = Timer.scheduledTimer(withTimeInterval: error ? 6 : 3, repeats: false) { [weak self] _ in
+                if error {
                     self?.warning?.orderOut(nil)
                     self?.warning = nil
-                    if error { self?.item.button?.title = "" }
+                    self?.item.button?.title = ""
                 } else { self?.show(.ready) }
             }
         }
     }
 
-    private func displayWarning(_ message: String, preparing: Bool) {
+    private func displayWarning(_ message: String, title heading: String) {
         guard let screen = item.button?.window?.screen ?? NSScreen.main else { return }
         let frame = screen.visibleFrame
         let box = NSRect(x: frame.maxX - 360, y: frame.maxY - 90, width: 344, height: 78)
@@ -260,7 +275,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         background.wantsLayer = true
         background.layer?.cornerRadius = 14
         background.layer?.masksToBounds = true
-        let title = NSTextField(labelWithString: preparing ? "Preparing Brave" : "Key Cosplay stopped")
+        let title = NSTextField(labelWithString: heading)
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         title.frame = NSRect(x: 16, y: 48, width: 312, height: 18)
         let reason = NSTextField(wrappingLabelWithString: message)

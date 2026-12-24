@@ -56,6 +56,17 @@ struct TimingTests {
         }
         expect(pauses == [")", "{", "!"])
     }
+
+    func variationAverage() {
+        let settings = TimingSettings(wpm: 142, variationPercent: 24, wordPauseMS: 0)
+        let base = 12.0 / 142
+        for (text, weight) in [("a", 1.0), (" ", 0.85), (",", 1.35), (".", 1.8), ("\n", 2.1)] {
+            let sum = (-500...500).reduce(0.0) { total, i in
+                total + settings.delay(after: text, next: " ", sample: Double(i) / 500)
+            }
+            expect(abs(sum / 1001 - base * weight) < 1e-10)
+        }
+    }
 }
 
 private final class MemoryDefaults: UserDefaults {
