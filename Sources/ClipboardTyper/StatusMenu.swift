@@ -1,0 +1,253 @@
+import AppKit
+
+/// Native status menu. The only overlay is a click-through explanation on failure.
+final class StatusMenu: NSObject {
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let menu = NSMenu()
+    private let detail = NSTextField(wrappingLabelWithString: "")
+    private let presenterItem = NSMenuItem(title: "Presenter Mode", action: nil, keyEquivalent: "")
+    private let speedLabel = NSTextField(labelWithString: "")
+    private let speedSlider = NSSlider()
+    private var commands = [TyperAction: NSMenuItem]()
+    private var warning: NSPanel?
+    private var resetTimer: Timer?
+    private var lastDisplay: Display?
+    private var hasShortcuts = true
+    private let performAction: (TyperAction) -> Void
+    private(set) var presenter = UserDefaults.standard.bool(forKey: "presenter")
+    private(set) var wpm = TypingPace.defaultSpeed
+
+    init(performAction: @escaping (TyperAction) -> Void) {
+        self.performAction = performAction
+        super.init()
+        let saved = UserDefaults.standard.integer(forKey: "wpm")
+        if TypingPace.speeds.contains(saved) { wpm = saved }
+
+        menu.autoenablesItems = false
+        item.menu = menu
+        item.button?.imagePosition = .imageLeading
+        item.button?.setAccessibilityLabel("Key Cosplay")
+        menu.addItem(header())
+        menu.addItem(.separator())
+        addCommand(.start, "Type Clipboard", "play.fill")
+        addCommand(.pause, "Pause", "pause.fill")
+        addCommand(.next, "Next Sentence", "forward.end.fill")
+        addCommand(.cancel, "Cancel", "stop.fill")
+        menu.addItem(.separator())
+        presenterItem.target = self
+        presenterItem.action = #selector(togglePresenter)
+        presenterItem.state = presenter ? .on : .off
+        presenterItem.toolTip = "Wait after each sentence until you press " + TyperAction.next.shortcut
+        menu.addItem(presenterItem)
+        menu.addItem(speedControl())
+        menu.addItem(.separator())
+        let rehearsal = menu.addItem(withTitle: "Open Offline Rehearsal…", action: #selector(openRehearsal), keyEquivalent: "")
+        rehearsal.target = self
+        menu.addItem(withTitle: "Quit Key Cosplay", action: #selector(NSApplication.terminate(_:)),
+                     keyEquivalent: "q").target = NSApp
+        show(.ready)
+    }
+
+    private func header() -> NSMenuItem {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 298, height: 68))
+        let title = NSTextField(labelWithString: "Key Cosplay")
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
+        title.frame = NSRect(x: 14, y: 43, width: 270, height: 19)
+        detail.frame = NSRect(x: 14, y: 2, width: 270, height: 40)
+        detail.font = .systemFont(ofSize: 11.5)
+        detail.textColor = .secondaryLabelColor
+        view.addSubview(title)
+        view.addSubview(detail)
+        let header = NSMenuItem()
+        header.view = view
+        return header
+    }
+
+    private func addCommand(_ action: TyperAction, _ title: String, _ symbol: String) {
+        let command = NSMenuItem(title: title, action: #selector(selected(_:)),
+                                 keyEquivalent: action.shortcut.suffix(1).lowercased())
+        command.keyEquivalentModifierMask = [.control, .option, .command]
+        command.tag = Int(action.rawValue)
+        command.target = self
+        command.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        commands[action] = command
+        menu.addItem(command)
+    }
+
+    private func speedControl() -> NSMenuItem {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 298, height: 53))
+        let label = NSTextField(labelWithString: "Typing speed")
+        label.frame = NSRect(x: 14, y: 27, width: 150, height: 18)
+        speedLabel.frame = NSRect(x: 178, y: 27, width: 106, height: 18)
+        speedLabel.alignment = .right
+        speedLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        speedLabel.textColor = .secondaryLabelColor
+        speedLabel.stringValue = "\(wpm) WPM"
+        speedSlider.frame = NSRect(x: 14, y: 3, width: 270, height: 22)
+        speedSlider.minValue = Double(TypingPace.speeds.lowerBound)
+        speedSlider.maxValue = Double(TypingPace.speeds.upperBound)
+        speedSlider.integerValue = wpm
+        speedSlider.isContinuous = true
+        speedSlider.target = self
+        speedSlider.action = #selector(speedChanged)
+        speedSlider.setAccessibilityLabel("Typing speed in words per minute")
+        [label, speedLabel, speedSlider].forEach(view.addSubview)
+        let control = NSMenuItem()
+        control.view = view
+        return control
+    }
+
+    @objc private func selected(_ sender: NSMenuItem) {
+        if let action = TyperAction(rawValue: UInt32(sender.tag)) { performAction(action) }
+    }
+
+    @objc private func togglePresenter() {
+        presenter.toggle()
+        presenterItem.state = presenter ? .on : .off
+        UserDefaults.standard.set(presenter, forKey: "presenter")
+        show(.ready)
+    }
+
+    @objc private func speedChanged() {
+        wpm = speedSlider.integerValue
+        speedLabel.stringValue = "\(wpm) WPM"
+        UserDefaults.standard.set(wpm, forKey: "wpm")
+    }
+
+    @objc private func openRehearsal() {
+        if let file = Bundle.main.url(forResource: "chat", withExtension: "html") {
+            NSWorkspace.shared.open(file)
+        }
+    }
+
+    func shortcutsUnavailable(_ reason: String) {
+        hasShortcuts = false
+        commands.values.forEach { $0.keyEquivalent = "" }
+        presenterItem.toolTip = "Wait after each sentence until you choose Next Sentence."
+        show(.stopped(reason))
+    }
+
+    enum Display: Equatable {
+        case ready, typing(Int), paused, waiting, completed, cancelled, stopped(String)
+    }
+
+    func show(_ display: Display) {
+        if lastDisplay == display {
+            switch display {
+            case .typing, .paused, .waiting: return
+            default: break
+            }
+        }
+        lastDisplay = display
+        resetTimer?.invalidate()
+        warning?.orderOut(nil)
+        warning = nil
+        let text: String
+        let badge: String
+        var symbol = "keyboard"
+        var active = false
+        var error = false
+        switch display {
+        case .ready:
+            badge = ""
+            if !hasShortcuts {
+                text = "Shortcuts unavailable. Use the controls in this menu."
+            } else if presenter {
+                text = "Focus a field and press \(TyperAction.start.shortcut).\nUse \(TyperAction.next.shortcut) after each sentence."
+            } else {
+                text = "Copy text, focus a field and press \(TyperAction.start.shortcut).\nYou decide when to send."
+            }
+        case .typing(let percent):
+            active = true
+            badge = "\(percent)%"
+            text = "Typing · \(percent)% complete\nKeep the caret in place."
+        case .paused:
+            active = true
+            badge = "Paused"
+            symbol = "pause.circle.fill"
+            text = hasShortcuts ? "Paused · \(TyperAction.pause.shortcut) to resume.\nKeep the caret in place."
+                                : "Paused. Choose Resume when you’re ready."
+        case .waiting:
+            active = true
+            badge = "Next"
+            symbol = "forward.end.circle.fill"
+            text = hasShortcuts ? "Waiting for you. Press \(TyperAction.next.shortcut)\nto type the next sentence."
+                                : "Waiting for you. Choose Next Sentence to continue."
+        case .completed:
+            badge = "Done"
+            symbol = "checkmark.circle.fill"
+            text = "Typing complete. Review the text and send it yourself when you’re ready."
+        case .cancelled:
+            badge = "Cancelled"
+            symbol = "stop.circle"
+            text = "Cancelled. Text already inserted stays in the field."
+        case .stopped(let reason):
+            error = true
+            badge = "Stopped"
+            symbol = "exclamationmark.triangle.fill"
+            text = reason
+        }
+        detail.stringValue = text
+        detail.textColor = error ? .labelColor : .secondaryLabelColor
+        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Key Cosplay")
+        item.button?.title = badge.isEmpty ? "" : " " + badge
+        item.button?.toolTip = "Key Cosplay\n" + text
+        commands[.start]?.isEnabled = !active
+        commands[.pause]?.isEnabled = active
+        commands[.pause]?.title = "Pause"
+        commands[.pause]?.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)
+        commands[.cancel]?.isEnabled = active
+        commands[.next]?.isEnabled = false
+        presenterItem.isEnabled = !active
+        if case .waiting = display {
+            commands[.pause]?.isEnabled = false
+            commands[.next]?.isEnabled = true
+        }
+        if case .paused = display {
+            commands[.pause]?.title = "Resume"
+            commands[.pause]?.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
+        }
+        if error { displayWarning(text) }
+        if !active && !badge.isEmpty {
+            resetTimer = Timer.scheduledTimer(withTimeInterval: error ? 6 : 3, repeats: false) { [weak self] _ in
+                if error {
+                    self?.warning?.orderOut(nil)
+                    self?.warning = nil
+                    self?.item.button?.title = ""
+                } else { self?.show(.ready) }
+            }
+        }
+    }
+
+    private func displayWarning(_ message: String) {
+        guard let screen = item.button?.window?.screen ?? NSScreen.main else { return }
+        let frame = screen.visibleFrame
+        let box = NSRect(x: frame.maxX - 360, y: frame.maxY - 90, width: 344, height: 78)
+        let panel = NSPanel(contentRect: box, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: box.size))
+        background.material = .popover
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 14
+        background.layer?.masksToBounds = true
+        let title = NSTextField(labelWithString: "Key Cosplay stopped")
+        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        title.frame = NSRect(x: 16, y: 48, width: 312, height: 18)
+        let reason = NSTextField(wrappingLabelWithString: message)
+        reason.font = .systemFont(ofSize: 12)
+        reason.frame = NSRect(x: 16, y: 4, width: 312, height: 41)
+        background.addSubview(title)
+        background.addSubview(reason)
+        panel.contentView = background
+        warning = panel
+        panel.orderFrontRegardless()
+    }
+}

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Chat rehearsal · Key Cosplay</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f6f9;
+      --panel: #fff;
+      --ink: #1a2330;
+      --subtle: #495971;
+      --border: #ccd4df;
+      --accent: #116957;
+      --alert: #aa3424;
+      font: 100%/1.5 system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #14161b;
+        --panel: #1f242d;
+        --ink: #f0f3fc;
+        --subtle: #b4bfd3;
+        --border: #445063;
+        --accent: #7ee0bc;
+        --alert: #ff9d8f;
+      }
+    }
+    * { box-sizing: border-box }
+    body { margin: 0; background: var(--bg); color: var(--ink) }
+    main { max-width: 62rem; margin: auto; padding: clamp(1rem, 4vw, 3rem) }
+    header, .counts { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; justify-content: space-between }
+    h1 { margin: 0; font-size: 1.65rem; letter-spacing: -.03em }
+    button {
+      font: inherit; color: var(--ink); background: var(--panel); cursor: pointer;
+      border: 1px solid var(--border); border-radius: .6rem; padding: .35rem .9rem;
+    }
+    button:hover { border-color: var(--accent) }
+    :focus-visible, .editor:focus { outline: 3px solid var(--accent); outline-offset: 2px }
+    p { color: var(--subtle); margin: .65rem 0 1.3rem }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1rem }
+    section { min-width: 0; padding: 1rem; border-radius: 1rem; border: 1px solid var(--border); background: var(--panel) }
+    h2 { margin: 0 0 .75rem; font-size: 1.1rem }
+    .editor, pre {
+      width: 100%; display: block; padding: .75rem; margin: 0;
+      font: 1rem/1.5 ui-monospace, monospace; tab-size: 4;
+      white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto;
+      background: var(--bg); color: var(--ink); border-radius: .55rem;
+    }
+    .editor { height: 9rem; resize: vertical; border: 1px solid var(--border) }
+    .counts { margin: .7rem 0 1rem; font-size: .9rem; font-variant-numeric: tabular-nums }
+    strong { color: var(--accent) }
+    strong.hit { color: var(--alert) }
+    h3 { font-size: .8rem; color: var(--subtle); margin: 0 0 .3rem }
+    pre { min-height: 5rem; max-height: 12rem; font-size: .9rem }
+    pre:empty::before { content: "Empty"; color: var(--subtle); font-family: system-ui, sans-serif }
+    footer { font-size: .9rem; color: var(--subtle); margin-top: 1rem }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Chat rehearsal</h1>
+      <button type="button" id="reset">Clear both &amp; reset</button>
+    </header>
+    <p>Click a composer and start Key Cosplay. Check the spacing below and look for zeroes in both counters.<br>
+      Click the other field mid-run. Typing should stop, and the second field should stay empty.</p>
+    <div class="fields">
+      <section>
+        <h2><label for="plain">Text area</label></h2>
+        <textarea id="plain" class="editor" spellcheck="false" autocomplete="off" dir="auto"></textarea>
+        <div class="counts" role="status">
+          <span>Would send <strong class="enter">0</strong></span>
+          <span>Tab keys <strong class="tab">0</strong></span>
+        </div>
+        <h3>Visible whitespace</h3>
+        <pre dir="auto"></pre>
+      </section>
+      <section>
+        <h2 id="editable-title">Contenteditable</h2>
+        <div class="editor" contenteditable="plaintext-only" spellcheck="false" role="textbox"
+             aria-multiline="true" aria-labelledby="editable-title" dir="auto"></div>
+        <div class="counts" role="status">
+          <span>Would send <strong class="enter">0</strong></span>
+          <span>Tab keys <strong class="tab">0</strong></span>
+        </div>
+        <h3>Visible whitespace</h3>
+        <pre dir="auto"></pre>
+      </section>
+    </div>
+    <footer>· space &nbsp; ⇥ tab &nbsp; ↵ line break &nbsp; ⍽ nonbreaking space<br>
+      Enter counts as a send attempt. This page stays offline and never sends anything.</footer>
+  </main>
+  <script>
+    const reset = document.getElementById("reset");
+    for (const section of document.querySelectorAll("section")) {
+      const editor = section.querySelector(".editor");
+      const output = section.querySelector("pre");
+      const plain = editor instanceof HTMLTextAreaElement;
+      let previous;
+
+      function refresh() {
+        const value = plain ? editor.value : editor.innerText;
+        if (value === previous) return;
+        previous = value;
+        output.textContent = value.replaceAll(" ", "·").replaceAll("\u00a0", "⍽")
+          .replaceAll("\t", "⇥").replaceAll("\n", "↵\n");
+        output.scrollTop = output.scrollHeight;
+      }
+
+      editor.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== "Tab") return;
+        const enter = event.key === "Enter";
+        if (enter) event.preventDefault();
+        const counter = section.querySelector(enter ? ".enter" : ".tab");
+        counter.textContent = String(Number(counter.textContent) + 1);
+        counter.classList.add("hit");
+      });
+      editor.addEventListener("input", refresh);
+      // Accessibility updates can bypass the DOM input event.
+      setInterval(refresh, 200);
+      reset.addEventListener("click", () => {
+        if (plain) editor.value = "";
+        else editor.textContent = "";
+        for (const counter of section.querySelectorAll("strong")) {
+          counter.textContent = "0";
+          counter.classList.remove("hit");
+        }
+        refresh();
+      });
+    }
+  </script>
+</body>
+</html>

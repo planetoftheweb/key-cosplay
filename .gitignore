@@ -1,0 +1,28 @@
+# Swift, Xcode and packaged builds
+.build/
+.swiftpm/
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+*.dSYM/
+*.app/
+*.zip
+
+# Finder metadata and local logs
+.DS_Store
+._*
+*.log
+.firebase/
+
+# Local configuration and signing material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.mobileprovision
+*.provisionprofile

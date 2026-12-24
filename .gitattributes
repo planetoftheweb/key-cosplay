@@ -1,0 +1,2 @@
+# The rehearsal fixture tests literal Windows line endings on macOS.
+Tests/Fixtures/Demo.swift -text whitespace=cr-at-eol
