@@ -21,26 +21,39 @@ struct ClipboardSnapshot {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeys: GlobalHotKeys?
     private var session: TypingSession?
+    private var starting = false
     private var activePID: pid_t?
     private let brave = BraveFocus()
     private var timer: Timer?
     private lazy var menu = StatusMenu { [weak self] action in self?.handle(action) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        brave.onExpiration = { [weak self] in self?.menu.show(.ready) }
+        menu.onOpen = { [weak self] in self?.prepareBrowser() }
         menu.show(.ready)
         do {
             let keys = try GlobalHotKeys { [weak self] action in self?.handle(action) }
             hotKeys = keys
-            menu.arrows(next: keys.nextArrowAvailable, rewind: keys.rewindAvailable)
+            menu.configureShortcuts(keys.bindings)
         } catch {
-            menu.shortcutsUnavailable(error.localizedDescription)
+            menu.configureShortcuts(nil, error: error.localizedDescription)
         }
         let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector: #selector(activated(_:)),
+                           name: NSWorkspace.didActivateApplicationNotification, object: nil)
         for name in [NSWorkspace.didDeactivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
                      NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             center.addObserver(self, selector: #selector(interrupted(_:)), name: name, object: nil)
         }
+        prepareBrowser()
+    }
+
+    @objc private func activated(_ notification: Notification) {
+        prepareBrowser()
+    }
+
+    private func prepareBrowser() {
+        guard session == nil, !starting else { return }
+        brave.prepareFrontmost()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -58,49 +71,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 deactivated: app?.processIdentifier,
                 frontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier) else { return }
         }
-        guard let session else {
-            if brave.preparationID != nil {
-                brave.finish()
-                menu.show(.ready)
-            }
-            return
-        }
-        session.lostFocus()
-        update(session)
+        session?.lostFocus()
+        brave.finish()
+        if let session { update(session) }
+        if notification.name == NSWorkspace.activeSpaceDidChangeNotification { prepareBrowser() }
     }
 
     private func handle(_ action: TyperAction) {
         if action == .start {
-            guard session == nil else { return }
+            guard session == nil, !starting else { return }
+            starting = true
+            defer { starting = false }
             do {
-                let preparation = brave.preparationID
+                let token = brave.generation
+                guard let intendedPID = NSWorkspace.shared.frontmostApplication?.processIdentifier else {
+                    throw StopReason.focus
+                }
                 let board = NSPasteboard.general
                 let version = board.changeCount
-                let target = try AccessibilityTarget(brave: brave)
+                let target = try AccessibilityTarget(intendedPID: intendedPID)
                 let initial = try target.checkedState()
-                try brave.validateCapture(pid: target.pid, preparationID: preparation)
+                try brave.validateCapture(pid: target.pid, generation: token)
                 let text = try ClipboardSnapshot.read(board, version: version)
                 let run = try TypingSession(snapshot: text, presenter: menu.presenter, target: target,
                                             initial: initial)
-                try brave.beginRun(pid: target.pid, preparationID: preparation)
+                try brave.validateCapture(pid: target.pid, generation: token, handoff: true)
                 activePID = target.pid
                 session = run
                 update(run, after: 0.20)
             } catch {
-                brave.startFailed(error)
-                if let reason = error as? StopReason, brave.preparationID != nil {
-                    menu.show(.preparing(reason))
-                } else {
-                    menu.show(.stopped(error.localizedDescription))
-                }
+                menu.show(.stopped(error.localizedDescription))
             }
             return
         }
         guard let session else {
-            if action == .cancel, brave.preparationID != nil {
-                brave.finish()
-                menu.show(.cancelled)
-            }
+            if action == .cancel && starting { brave.finish() }
             return
         }
         let previous = session.phase
@@ -134,7 +139,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         guard run.phase.active else {
             activePID = nil
-            brave.finish()
             session = nil // Release clipboard text, the field contents and the AX handle.
             return
         }

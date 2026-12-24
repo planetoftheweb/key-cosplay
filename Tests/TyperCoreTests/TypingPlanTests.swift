@@ -15,9 +15,9 @@ struct TypingPlanTests {
         let plan = TypingPlan("  \tAlpha\r\n\r\n\t  Beta\rGamma\n\n\u{00a0}\u{2028} \t")
         let expected = "  \tAlpha\n\n\t  Beta\nGamma\n\n\u{00a0}\u{2028} \t"
         expect(plan.text == expected)
-        expect(plan.steps.map(\.text) == expected.map { String($0) })
+        expect(plan.steps.map(\.text).joined() == expected)
         expect(TypingPlan("").steps.isEmpty)
-        expect(TypingPlan(" \n\t").steps.count == 3)
+        expect(TypingPlan(" \n\t").steps.count == 2)
     }
 
     func keepsGraphemesAndOriginalUnicodeScalars() {
@@ -25,7 +25,7 @@ struct TypingPlanTests {
         let source = glyphs.joined()
         let plan = TypingPlan(source)
         let output = plan.steps.map(\.text)
-        expect(output == glyphs)
+        expect(output.flatMap { $0.map(String.init) } == glyphs)
         // String equality alone allows composed and decomposed forms to compare equal.
         expect(Array(output.joined().utf8) == Array(source.utf8))
     }

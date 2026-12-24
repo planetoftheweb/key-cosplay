@@ -1,10 +1,12 @@
 import AppKit
+import ApplicationServices
 
 /// Native status menu. The only overlay is a click-through explanation on failure.
 final class StatusMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private let detail = NSTextField(wrappingLabelWithString: "")
+    private let accessStatus = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let presenterItem = NSMenuItem(title: "Presenter Mode", action: nil, keyEquivalent: "")
     private let settings = SettingsModel(store: .standard)
     private lazy var panel = TimingPanel(model: settings)
@@ -15,7 +17,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var warning: NSPanel?
     private var resetTimer: Timer?
     private var lastDisplay: Display?
-    private var hasShortcuts = true
+    private let startStatus = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private var bindings: ShortcutBindings?
+    var onOpen: (() -> Void)?
     private let performAction: (TyperAction) -> Void
     init(performAction: @escaping (TyperAction) -> Void) {
         self.performAction = performAction
@@ -24,8 +28,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.autoenablesItems = false
         item.menu = menu
         item.button?.imagePosition = .imageLeading
-        item.button?.setAccessibilityLabel("Key Cosplay")
+        item.button?.setAccessibilityLabel(AppIdentity.displayName)
         menu.addItem(header())
+        accessStatus.isEnabled = false
+        menu.addItem(accessStatus)
+        startStatus.isEnabled = false
+        menu.addItem(startStatus)
         menu.addItem(.separator())
         addCommand(.start, "Type Clipboard", "play.fill")
         addCommand(.pause, "Pause", "pause.fill")
@@ -45,14 +53,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         let rehearsal = menu.addItem(withTitle: "Open Offline Rehearsal…", action: #selector(openRehearsal), keyEquivalent: "")
         rehearsal.target = self
-        menu.addItem(withTitle: "Quit Key Cosplay", action: #selector(NSApplication.terminate(_:)),
+        menu.addItem(withTitle: "Quit " + AppIdentity.displayName, action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "q").target = NSApp
         show(.ready)
     }
 
     private func header() -> NSMenuItem {
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 298, height: 68))
-        let title = NSTextField(labelWithString: "Key Cosplay")
+        let title = NSTextField(labelWithString: AppIdentity.displayName)
         title.font = .systemFont(ofSize: 14, weight: .semibold)
         title.frame = NSRect(x: 14, y: 43, width: 270, height: 19)
         detail.frame = NSRect(x: 14, y: 2, width: 270, height: 40)
@@ -80,6 +88,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        onOpen?()
+        // The menu shows the error itself. Keep the overlay out of its way.
+        warning?.orderOut(nil)
+        // Check this process without prompting, reading a field or starting a take.
+        accessStatus.title = AXIsProcessTrusted() ? "Accessibility granted" : "Accessibility not granted"
+        if let bindings { startStatus.title = bindings.startStatus }
         presenterItem.state = presenter ? .on : .off
         settingsItem.title = "Typing Settings…  ·  \(timing.wpm) WPM"
         if case .ready = lastDisplay { show(.ready) }
@@ -89,18 +103,25 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         panel.orderFrontRegardless()
     }
 
-    func arrows(next: Bool, rewind: Bool) {
-        settings.nextKey = next ? TyperAction.nextArrowShortcut : TyperAction.next.shortcut
-        presenterItem.toolTip = "Wait for " + settings.nextKey + " after each sentence."
-        if !rewind {
-            commands[.rewind]?.keyEquivalent = ""
-            commands[.rewind]?.toolTip = "Left arrow shortcut unavailable. Choose this menu item to rewind."
+    func configureShortcuts(_ keys: ShortcutBindings?, error: String? = nil) {
+        bindings = keys
+        startStatus.title = keys?.startStatus ?? "Shortcuts unavailable · Use Type Clipboard"
+        for (action, command) in commands where keys?.available(action) != true {
+            command.keyEquivalent = ""
+            command.toolTip = (keys?.failure(action) ?? "Shortcut unavailable") + ". Use this menu item."
         }
-        if next {
+        if keys?.nextArrowAvailable == true {
             commands[.next]?.keyEquivalent = String(UnicodeScalar(NSRightArrowFunctionKey)!)
-            commands[.next]?.toolTip = "Also available with " + TyperAction.next.shortcut
+            commands[.next]?.toolTip = keys?.failure(.next) ?? "Also available with " + TyperAction.next.shortcut
+            settings.nextKey = TyperAction.nextArrowShortcut
+        } else {
+            settings.nextKey = keys?.available(.next) == true ? TyperAction.next.shortcut : "Next Sentence"
         }
-        show(.ready)
+        presenterItem.toolTip = "Wait for " + settings.nextKey + " after each sentence."
+        let unavailable = [TyperAction.start, .cancel, .pause, .next].compactMap { keys?.failure($0) }
+        if let error { show(.stopped(error)) }
+        else if !unavailable.isEmpty { show(.stopped(unavailable.joined(separator: ", ") + ". Use the menu.")) }
+        else { show(.ready) }
     }
 
     @objc private func selected(_ sender: NSMenuItem) {
@@ -110,7 +131,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func togglePresenter() {
         settings.presenter.toggle()
         presenterItem.state = presenter ? .on : .off
-        if lastDisplay?.isPreparing != true { show(.ready) }
+        show(.ready)
     }
 
     @objc private func openRehearsal() {
@@ -119,31 +140,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
     }
 
-    func shortcutsUnavailable(_ reason: String) {
-        hasShortcuts = false
-        settings.nextKey = "Next Sentence"
-        commands.values.forEach { $0.keyEquivalent = "" }
-        presenterItem.toolTip = "Wait after each sentence until you choose Next Sentence."
-        show(.stopped(reason))
-    }
-
     enum Display: Equatable {
-        case ready, preparing(StopReason), typing(Int), paused, waiting, rewinding, replay, completed, cancelled, stopped(String)
+        case ready, typing(Int), paused, waiting, rewinding, replay, completed, cancelled, stopped(String)
 
         enum WarningAction { case show, clear, preserve }
 
         var warningAction: WarningAction {
             switch self {
             case .ready: return .preserve
-            case .preparing(.bravePrepared): return .clear
-            case .preparing, .stopped: return .show
+            case .stopped: return .show
             default: return .clear
             }
-        }
-
-        var isPreparing: Bool {
-            if case .preparing = self { return true }
-            return false
         }
 
         var runActive: Bool {
@@ -156,7 +163,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         func allows(_ action: TyperAction) -> Bool {
             switch action {
             case .start: return !runActive
-            case .cancel: return runActive || isPreparing
+            case .cancel: return runActive
             case .next: return self == .waiting || self == .replay
             case .pause: return runActive && self != .waiting && self != .replay && self != .rewinding
             case .rewind: return runActive && self != .replay && self != .rewinding
@@ -167,8 +174,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     func show(_ display: Display) {
         if lastDisplay == display && display.runActive { return }
         lastDisplay = display
-        // Expiry resets the commands immediately. A late failed retry keeps
-        // its original six-second warning timer, even across menu refreshes.
+        // Refreshing the menu must not discard an actionable error.
         if display.warningAction != .preserve || warning == nil {
             resetTimer?.invalidate()
             warning?.orderOut(nil)
@@ -182,29 +188,25 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         switch display {
         case .ready:
             badge = ""
-            if !hasShortcuts {
-                text = "Shortcuts unavailable. Use the controls in this menu."
+            if bindings?.available(.start) != true {
+                text = "Focus a field, then choose Type Clipboard from this menu."
             } else if presenter {
                 text = "Focus a field and press \(TyperAction.start.shortcut).\nUse \(settings.nextKey) after each sentence."
             } else {
                 text = "Copy text, focus a field and press \(TyperAction.start.shortcut).\nYou decide when to send."
             }
-        case .preparing(let reason):
-            badge = ""
-            symbol = "arrow.clockwise"
-            text = reason.localizedDescription
         case .typing(let percent):
             badge = "\(percent)%"
             text = "Typing · \(percent)% complete\nKeep the caret in place."
         case .paused:
             badge = "Paused"
             symbol = "pause.circle.fill"
-            text = hasShortcuts ? "Paused · \(TyperAction.pause.shortcut) to resume.\nKeep the caret in place."
+            text = bindings?.available(.pause) == true ? "Paused · \(TyperAction.pause.shortcut) to resume.\nKeep the caret in place."
                                 : "Paused. Choose Resume when you’re ready."
         case .waiting:
             badge = "Next"
             symbol = "forward.end.circle.fill"
-            text = hasShortcuts ? "Waiting for you. Press \(settings.nextKey)\nto type the next sentence."
+            text = bindings?.available(.next) == true ? "Waiting for you. Press \(settings.nextKey)\nto type the next sentence."
                                 : "Waiting for you. Choose Next Sentence to continue."
         case .rewinding:
             badge = "Checking"
@@ -229,12 +231,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         detail.stringValue = text
         detail.textColor = error ? .labelColor : .secondaryLabelColor
-        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Key Cosplay")
+        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: AppIdentity.displayName)
         item.button?.title = badge.isEmpty ? "" : " " + badge
-        item.button?.toolTip = "Key Cosplay\n" + text
+        item.button?.toolTip = AppIdentity.displayName + "\n" + text
         if settings.runActive != active { settings.runActive = active }
         for (action, command) in commands { command.isEnabled = display.allows(action) }
-        commands[.start]?.title = display.isPreparing ? "Type Clipboard Again" : "Type Clipboard"
         commands[.pause]?.title = "Pause"
         commands[.pause]?.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)
         presenterItem.isEnabled = !active
@@ -243,8 +244,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             commands[.pause]?.title = "Resume"
             commands[.pause]?.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
         }
-        if error { displayWarning(text, title: display.isPreparing ? "Check the caret" : "Key Cosplay stopped") }
-        // BraveFocus owns the preparation deadline, even after a failed retry.
+        if error { displayWarning(text, title: "Key Cosplay stopped") }
         if error || (!active && !badge.isEmpty) {
             resetTimer = Timer.scheduledTimer(withTimeInterval: error ? 6 : 3, repeats: false) { [weak self] _ in
                 if error {

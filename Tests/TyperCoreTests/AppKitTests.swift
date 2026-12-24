@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 /// An offline composer. Control actions are deliberately different from text
 /// insertion. A Return command would submit, and a Tab would leave the field.
@@ -21,11 +22,6 @@ private final class ComposerTarget: LiteralTarget {
         capabilities = FieldCapabilities(multiline: true, replaceSelection: selectionSetter, setValue: true)
     }
 
-    init(view: Composer, capabilities: FieldCapabilities) {
-        self.view = view
-        self.capabilities = capabilities
-    }
-
     func checkedState() throws -> FieldState {
         guard let text = view.accessibilityValue() else { throw StopReason.unreadable }
         return FieldState(text: text, selection: view.accessibilitySelectedTextRange())
@@ -42,24 +38,22 @@ private final class ComposerTarget: LiteralTarget {
         switch edit {
         case .replaceSelection(let literal): view.setAccessibilitySelectedText(literal)
         case .setValue(let prefix): view.setAccessibilityValue(prefix)
+        case .type, .deleteSelection: expect(false)
         }
     }
 }
 
 struct AppKitTests {
-    func browserValueReplay() throws {
+    func wholeValueReplay() throws {
         let view = Composer(frame: NSRect(x: 0, y: 0, width: 440, height: 160))
         view.isRichText = false
-        let capabilities = AccessibilityTarget.fieldCapabilities(
-            bundleID: "com.brave.Browser", role: kAXTextAreaRole, multiline: true,
-            replaceSelection: true, setValue: true)
-        let target = ComposerTarget(view: view, capabilities: capabilities)
+        let target = ComposerTarget(view: view, selectionSetter: false)
         let run = try TypingSession(snapshot: "A.\r\n\r\n\t👩🏽‍💻B", presenter: true, target: target)
         run.tick()
         run.tick()
         expect(run.phase == .waiting && view.string == "A.")
         run.nextSentence()
-        for _ in 0..<4 { run.tick() }
+        for _ in 0..<2 { run.tick() }
         expect(view.string == "A.\n\n\t👩🏽‍💻")
         run.rewind()
         expect(run.replayReady && view.string == "A.")
@@ -98,15 +92,15 @@ struct AppKitTests {
             for moved in [NSRange(location: 1, length: 0), NSRange(location: 0, length: 2)] {
                 let composer = Composer(frame: NSRect(x: 0, y: 0, width: 480, height: 150))
                 let target = ComposerTarget(view: composer, selectionSetter: selectionSetter)
-                let run = try TypingSession(snapshot: "abcDEF", presenter: false, target: target)
+                let run = try TypingSession(snapshot: "abcdefGH", presenter: false, target: target)
                 for _ in 0..<3 { run.tick() }
-                expect(composer.string == "abc")
+                expect(composer.string == "abcdef")
                 composer.setSelectedRange(moved)
                 run.tick()
                 expect(run.phase == .stopped(.fieldChanged))
                 run.nextSentence()
                 run.tick()
-                expect(composer.string == "abc")
+                expect(composer.string == "abcdef")
                 expect(composer.selectedRange() == moved)
                 expect(run.position == 3)
             }
@@ -114,34 +108,23 @@ struct AppKitTests {
     }
 
     func inaccessibleOrMultipleSelectionsAreRefused() throws {
+        func strict(_ selected: CFTypeRef?, _ multiple: CFTypeRef?) throws -> NSRange {
+            try AccessibilityTarget.decodeReading(text: "ABC", selected: selected, multiple: multiple)
+                .checkedState().selection
+        }
         var range = CFRange(location: 3, length: 0)
         let caret = AXValueCreate(.cfRange, &range)!
-        let decoded = try AccessibilityTarget.decodeSelection(caret, multiple: [caret] as CFArray)
+        let decoded = try strict(caret, [caret] as CFArray)
         expect(decoded == NSRange(location: 3, length: 0))
-        expect(throws: StopReason.selection) {
-            try AccessibilityTarget.decodeSelection(nil, multiple: nil)
-        }
-        expect(throws: StopReason.selection) {
-            try AccessibilityTarget.decodeSelection("unknown" as CFString, multiple: nil)
-        }
-        expect(throws: StopReason.selection) {
-            try AccessibilityTarget.decodeSelection(caret, multiple: [caret, caret] as CFArray)
-        }
-        let after = FieldState(text: "ABC", selection: decoded)
+        expect(throws: .missingCaret) { try strict(nil, nil) }
+        expect(throws: .selection) { try strict("unknown" as CFString, nil) }
+        expect(throws: .selection) { try strict(caret, [caret, caret] as CFArray) }
+        expect(throws: .selection) { try strict(caret, ["invalid"] as CFArray) }
         range.location = 2
         let old = AXValueCreate(.cfRange, &range)!
-        expect(throws: .conflictingSelection) {
-            try AccessibilityTarget.decodeState(text: "ABC", selected: caret, multiple: [old] as CFArray,
-                                                allowMissingCaretAfter: after)
-        }
+        expect(throws: .conflictingSelection) { try strict(caret, [old] as CFArray) }
         for ranges in [[], [caret], [caret, old]] {
-            expect(throws: .selection) {
-                try AccessibilityTarget.decodeState(text: "ABC", selected: nil, multiple: ranges as CFArray,
-                                                    allowMissingCaretAfter: after)
-            }
-        }
-        expect(throws: .missingCaret) {
-            try AccessibilityTarget.decodeState(text: "ABC", selected: nil, multiple: nil)
+            expect(throws: .selection) { try strict(nil, ranges as CFArray) }
         }
     }
 
@@ -155,7 +138,7 @@ struct AppKitTests {
         let run = try TypingSession(snapshot: clip, presenter: true, target: target)
         for _ in 0..<6 { run.tick() }
         run.nextSentence()
-        for _ in 0..<4 { run.tick() }
+        for _ in 0..<2 { run.tick() }
         expect(view.string == "keep [Hello.\n\n\t👋🏽] end")
         run.rewind()
         expect(run.replayReady && view.string == "keep [Hello.] end")
@@ -173,7 +156,6 @@ struct AppKitTests {
                 let target = ComposerTarget(view: view, selectionSetter: replace)
                 let run = try TypingSession(snapshot: "ABC", presenter: false, target: target)
                 run.tick()
-                run.tick()
                 let range = rewind && replace ? NSRange(location: 0, length: 2)
                                               : NSRange(location: 2, length: 0)
                 // Simulate an external edit after all session checks, even
@@ -185,11 +167,56 @@ struct AppKitTests {
                 }
                 if rewind { run.rewind() } else { run.tick() }
                 expect(run.phase == .stopped(.fieldChanged))
-                expect(run.position == 2 && !run.replayReady)
+                expect(run.position == 1 && !run.replayReady)
                 expect(view.string == "AX" && view.selectedRange() == range)
                 expect(view.wouldSend == 0 && view.wouldNavigate == 0)
             }
         }
+    }
+
+    func startDelivery() {
+        // Exercise the Carbon decoder without registering, posting or monitoring any keys.
+        let keys = ShortcutBindings()
+        var ids: [UInt32: EventHotKeyID] = [:]
+        let v = UInt32(kVK_ANSI_V)
+        keys.register { code, id in
+            ids[code] = id
+            return code == v ? noErr : OSStatus(eventHotKeyExistsErr)
+        }
+        expect(ids.count == 6 && keys.available(.start) && !keys.available(.cancel))
+        expect(!keys.available(.pause) && !keys.available(.next) && !keys.nextArrowAvailable)
+        expect(keys.startStatus.contains("0 received"))
+        var received: [TyperAction] = []
+        func deliver(_ target: ShortcutBindings, _ id: EventHotKeyID, _ kind: Int) -> OSStatus {
+            var event: EventRef?
+            let result = CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kind), 0, 0, &event)
+            guard result == noErr, let event else { expect(false); return OSStatus(paramErr) }
+            defer { ReleaseEvent(event) }
+            var value = id
+            expect(SetEventParameter(event, EventParamName(kEventParamDirectObject),
+                EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &value) == noErr)
+            return target.receive(event) { received.append($0) }
+        }
+        guard let start = ids[v], let pause = ids[UInt32(kVK_ANSI_P)] else { expect(false); return }
+        let foreign = EventHotKeyID(signature: 0, id: v)
+        for id in [foreign, pause] {
+            expect(deliver(keys, id, kEventHotKeyPressed) == OSStatus(eventNotHandledErr))
+        }
+        expect(deliver(keys, start, kEventRawKeyDown) == OSStatus(eventNotHandledErr))
+        expect(received.isEmpty && keys.startPresses == 0)
+        for _ in 0..<3 { expect(deliver(keys, start, kEventHotKeyPressed) == noErr) }
+        expect(received == [.start] && keys.startPresses == 1 && keys.startStatus.contains("held"))
+        expect(deliver(keys, start, kEventHotKeyReleased) == noErr)
+        expect(keys.startStatus.contains("1 received"))
+        expect(deliver(keys, start, kEventHotKeyPressed) == noErr)
+        expect(received == [.start, .start] && keys.startPresses == 2)
+
+        let blocked = ShortcutBindings()
+        blocked.register { code, _ in code == v ? OSStatus(eventHotKeyExistsErr) : noErr }
+        expect(!blocked.available(.start) && blocked.available(.cancel) && blocked.nextArrowAvailable)
+        expect(blocked.startStatus.contains("in use") && blocked.startStatus.contains("Type Clipboard"))
+        expect(deliver(blocked, start, kEventHotKeyPressed) == OSStatus(eventNotHandledErr))
+        expect(received.count == 2 && blocked.startPresses == 0)
     }
 
     func shortcutsAreDistinct() {

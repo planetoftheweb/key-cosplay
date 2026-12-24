@@ -24,40 +24,98 @@ struct FieldState: Equatable {
             selection: NSRange(location: selection.location + literal.utf16.count, length: 0)
         )
     }
+
+    /// Browsers report the right letters but not always the right whitespace.
+    /// A space can read back as a nonbreaking space, a blank line can vanish
+    /// and the caret can be one short for each line above it.
+    private static func visible<S: StringProtocol>(_ text: S) -> [Unicode.Scalar] {
+        text.unicodeScalars.filter { !$0.properties.isWhitespace && $0 != "\u{200B}" && $0 != "\u{FEFF}" }
+    }
+
+    func looksLike(_ other: Self) -> Bool {
+        selection == other.selection && sameLetters(as: other)
+    }
+
+    func sameLetters(as other: Self) -> Bool {
+        Self.visible(text) == Self.visible(other.text)
+    }
+
+    /// True if this is `before` with `literal` typed once at its caret, and
+    /// every other visible character unchanged and in order.
+    func shows(_ literal: String, typedInto before: Self) -> Bool {
+        let old = Self.visible(before.text), typed = Self.visible(literal), now = Self.visible(text)
+        // An empty composer can report its placeholder as text. It disappears
+        // with the first character, leaving only what was typed.
+        if before.selection == NSRange(location: 0, length: 0), now == typed { return true }
+        func count(upTo offset: Int) -> Int {
+            Self.visible(String(decoding: before.text.utf16.prefix(offset), as: UTF16.self)).count
+        }
+        let caret = count(upTo: before.selection.location)
+        let removed = count(upTo: before.selection.location + before.selection.length) - caret
+        guard now.count == old.count - removed + typed.count else { return false }
+        let slack = removed > 0 ? 0 : before.text.filter(\.isNewline).count
+        return (max(0, caret - slack)...min(old.count - removed, caret + slack)).contains { start in
+            now[start..<(start + typed.count)].elementsEqual(typed)
+                && now[..<start].elementsEqual(old[..<start])
+                && now[(start + typed.count)...].elementsEqual(old[(start + removed)...])
+        }
+    }
+}
+
+/// AX supplies a single range and, optionally, a list containing that same
+/// range. Refuse a native field whose two reports disagree.
+struct FieldReading {
+    let text: String
+    let selection: NSRange?
+    let listedSelection: NSRange?
+
+    func checkedState() throws -> FieldState {
+        guard let selection else {
+            throw listedSelection == nil ? StopReason.missingCaret : StopReason.selection
+        }
+        guard listedSelection == nil || listedSelection == selection else { throw StopReason.conflictingSelection }
+        return FieldState(text: text, selection: selection)
+    }
 }
 
 struct FieldCapabilities {
     let multiline: Bool
     let replaceSelection: Bool
     let setValue: Bool
-    var preferValueWhenEmpty = false
+    /// Chromium reports success for AXSelectedText without inserting, and its
+    /// AXValue setter resets the caret and sends the page no input event.
+    /// Those fields take text as keyboard input instead.
+    var keyboard = false
 }
 
-/// There is deliberately no key code, shortcut, paste or submit operation.
+/// There is deliberately no Return, Tab, shortcut, paste or submit operation.
 enum LiteralEdit: Equatable {
     case replaceSelection(String)
     case setValue(String)
+    /// Text carried by a keyboard event that names no particular key.
+    case type(String)
+    /// One Backspace. Only valid while a verified, nonempty take is selected.
+    case deleteSelection
 }
 
 protocol LiteralTarget: AnyObject {
     var capabilities: FieldCapabilities { get }
     func checkedState() throws -> FieldState
-    /// Nil means the exact result text was present but neither selection
-    /// attribute was available. It never authorizes an edit.
-    func insertionReadback(expecting result: FieldState) throws -> FieldState?
+    /// Must check the pinned target and exact state immediately before writing.
     func insert(_ edit: LiteralEdit, expecting state: FieldState) throws
     func selectForRewind(_ range: NSRange, expecting state: FieldState) throws
 }
 
 extension LiteralTarget {
-    func insertionReadback(expecting result: FieldState) throws -> FieldState? {
-        try checkedState()
+    func isUnchanged(from expected: FieldState) throws -> Bool {
+        let state = try checkedState()
+        return capabilities.keyboard ? state.looksLike(expected) : state == expected
     }
 
     /// A same-length replacement can leave even a nonempty selection untouched.
     /// Re-read the pinned field immediately before each target mutation.
     func requireWriteState(_ expected: FieldState) throws {
-        guard try checkedState() == expected else { throw StopReason.fieldChanged }
+        guard try isUnchanged(from: expected) else { throw StopReason.fieldChanged }
     }
 
     func selectForRewind(_ range: NSRange, expecting state: FieldState) throws {
@@ -65,24 +123,25 @@ extension LiteralTarget {
     }
 }
 
+enum AppIdentity {
+    static let displayName = Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String ?? "Key Cosplay"
+}
+
 enum StopReason: Error, Equatable, LocalizedError {
     case permission, noText, clipboardChanged, unsupportedControl, tooLarge
-    case noFocusedField, noFocusedWindow, bravePrepared, braveWaiting, preparationEnded
+    case noFocusedField, noFocusedWindow
     case focus, selection, missingCaret, conflictingSelection, fieldChanged, unreadable, unsupported, secure
-    case singleLine, notWritable, rejected, writeUncertain, unverified, editNotObserved, caretUnverified, rewindUnavailable
+    case singleLine, lineBreaks, notWritable, rejected, writeUncertain, unverified, editNotObserved, caretUnverified, rewindUnavailable
 
     var errorDescription: String? {
         switch self {
-        case .permission: return "Enable Key Cosplay in System Settings → Privacy & Security → Accessibility."
+        case .permission: return "Enable \(AppIdentity.displayName) in System Settings → Privacy & Security → Accessibility."
         case .noText: return "Copy some plain text first."
         case .clipboardChanged: return "The clipboard changed while reading. Copy the text and try again."
         case .unsupportedControl: return "The clipboard contains an unsupported control character."
         case .tooLarge: return "Try a shorter clip or a smaller document."
         case .noFocusedField: return "No focused field reported. Click a text area and try again."
         case .noFocusedWindow: return "Can’t verify the focused window. Select a window and try again."
-        case .bravePrepared: return "Brave’s text fields were hidden. Check the caret and start again within 20 seconds."
-        case .braveWaiting: return "Brave still reports no field. Wait a moment, click the text area and start again."
-        case .preparationEnded: return "Brave preparation ended. Check the field and caret before starting again."
         case .focus: return "Focus changed. Check the original field before starting again."
         case .selection: return "Use a single caret or selection in a plain text field."
         case .missingCaret: return "The field didn’t report a caret. Check focus and the draft before restarting."
@@ -92,6 +151,7 @@ enum StopReason: Error, Equatable, LocalizedError {
         case .unsupported: return "Focus an editable text field or text area first."
         case .secure: return "Typing into password fields is disabled."
         case .singleLine: return "This clip has line breaks. Choose a multiline field."
+        case .lineBreaks: return "Nothing was typed. In a browser, indented lines or several blank lines could trigger Send."
         case .notWritable: return "This field can’t insert literal text here. Try an empty text area."
         case .rejected: return "The field rejected the change. Check the draft and selection."
         case .writeUncertain: return "Can’t confirm the change. It may still arrive. Check the draft and selection before restarting."
@@ -104,7 +164,7 @@ enum StopReason: Error, Equatable, LocalizedError {
 }
 
 /// One session owns one snapshot and one pinned target. The main run loop
-/// serializes control actions and ticks. A tick writes at most one grapheme.
+/// serializes control actions and ticks. A tick writes at most one group.
 final class TypingSession {
     enum Phase: Equatable {
         case typing, paused, waiting, rewinding, cancelled, completed, stopped(StopReason)
@@ -121,7 +181,7 @@ final class TypingSession {
     let presenter: Bool
     private let target: LiteralTarget
     private let replaceSelection: Bool
-    private var usesBraveValue: Bool { !replaceSelection && target.capabilities.preferValueWhenEmpty }
+    private var keyboard: Bool { target.capabilities.keyboard }
     private var expected: FieldState
     private var checkpoint: FieldState
     private var segmentStart = 0
@@ -132,20 +192,22 @@ final class TypingSession {
         let before: FieldState
         let after: FieldState
         var readsLeft: Int
-        var awaitingCaret = false
     }
     private var pending: Pending?
+    private var rewindRequested = false
     private var stepStartedAt: TimeInterval?
     private(set) var phase: Phase = .typing {
         didSet { if phase != .typing { stepStartedAt = nil } }
     }
     private(set) var position = 0
 
-    init(snapshot: String, presenter: Bool, target: LiteralTarget, initial: FieldState? = nil) throws {
+    init(snapshot: String, presenter: Bool, target: LiteralTarget, initial: FieldState? = nil,
+         grouped: Bool = true) throws {
         guard !snapshot.isEmpty else { throw StopReason.noText }
         guard snapshot.utf8.count <= 256 * 1024 else { throw StopReason.tooLarge }
-        let plan = TypingPlan(snapshot)
         let caps = target.capabilities
+        let plan = TypingPlan(snapshot, grouped: grouped, keyboard: caps.keyboard)
+        guard !plan.steps.isEmpty else { throw StopReason.noText }
         for scalar in plan.text.unicodeScalars {
             switch scalar.value {
             case 9: break // Literal horizontal tab
@@ -155,6 +217,7 @@ final class TypingSession {
             default: break
             }
         }
+        guard plan.keyboardSafe else { throw StopReason.lineBreaks }
         let field = try initial ?? target.checkedState()
         // Check the whole planned edit before touching the field. Only the
         // selected part is replaced, and CRLF has already been normalized.
@@ -166,11 +229,11 @@ final class TypingSession {
         // existing content. Never try a second setter after an uncertain edit.
         let emptyCaret = field.text.isEmpty && field.selection == NSRange(location: 0, length: 0)
         let canWriteValue = caps.setValue && emptyCaret
-        guard caps.replaceSelection || canWriteValue else { throw StopReason.notWritable }
+        guard caps.keyboard || caps.replaceSelection || canWriteValue else { throw StopReason.notWritable }
         self.plan = plan
         self.presenter = presenter
         self.target = target
-        self.replaceSelection = caps.replaceSelection && !(canWriteValue && caps.preferValueWhenEmpty)
+        self.replaceSelection = caps.keyboard || caps.replaceSelection
         self.expected = field
         self.checkpoint = field
     }
@@ -202,21 +265,27 @@ final class TypingSession {
     }
 
     /// Rewind only the verified segment inside the pinned field. Never use
-    /// Undo, backspaces, or a search for text that might also occur elsewhere.
+    /// Undo, repeated backspaces, or a search for text that might also occur elsewhere.
     func rewind() {
         guard phase.active, phase != .rewinding, !replayReady else { return }
+        // A typed group is always briefly in flight. Rewind once it lands.
+        if keyboard, pending?.kind == .insertion {
+            rewindRequested = true
+            return
+        }
         do {
             guard pending == nil else { throw StopReason.unverified }
             guard position > segmentStart, checkpoint.selection.length == 0,
                   expected.selection.length == 0 else { throw StopReason.rewindUnavailable }
-            guard try target.checkedState() == expected else { throw StopReason.fieldChanged }
+            guard try target.isUnchanged(from: expected) else { throw StopReason.fieldChanged }
             let typed = plan.steps[segmentStart..<position].map(\.text).joined()
             let owned = NSRange(location: checkpoint.selection.location, length: typed.utf16.count)
             let selected = FieldState(text: expected.text, selection: owned)
             // Prove both directions, including exact Unicode boundaries and
             // unchanged text on each side of the range.
-            guard owned.length > 0, try checkpoint.inserting(typed) == expected,
-                  try selected.inserting("") == checkpoint else { throw StopReason.rewindUnavailable }
+            guard owned.length > 0, keyboard ? ownsTake(typed, in: owned)
+                    : try checkpoint.inserting(typed) == expected && selected.inserting("") == checkpoint
+            else { throw StopReason.rewindUnavailable }
             guard phase.active else { return }
             phase = .rewinding
             if replaceSelection {
@@ -232,9 +301,20 @@ final class TypingSession {
         }
     }
 
+    /// Browser offsets can drift after a line break. Only select a take when
+    /// the reported range contains exactly the text that was typed.
+    private func ownsTake(_ typed: String, in range: NSRange) -> Bool {
+        guard expected.selection.location == NSMaxRange(range),
+              let span = Range(range, in: expected.text) else { return false }
+        let found = expected.text[span].replacingOccurrences(of: "\u{00A0}", with: " ")
+        return found.utf8.elementsEqual(typed.replacingOccurrences(of: "\u{00A0}", with: " ").utf8)
+            && expected.shows(typed, typedInto: checkpoint)
+    }
+
     private func removeTake(from before: FieldState) throws {
         guard phase == .rewinding else { return }
-        let edit: LiteralEdit = replaceSelection ? .replaceSelection("") : .setValue(checkpoint.text)
+        let edit: LiteralEdit = keyboard ? .deleteSelection
+            : replaceSelection ? .replaceSelection("") : .setValue(checkpoint.text)
         try target.insert(edit, expecting: before)
         try observe(.removal, from: before, to: checkpoint)
     }
@@ -247,10 +327,18 @@ final class TypingSession {
                 try verify()
                 return
             }
-            let observed = try target.checkedState()
-            guard observed == expected else { throw StopReason.fieldChanged }
-            guard phase == .typing else { return }
+            // During typing insert() checks the field at the write boundary.
+            // Paused and waiting sessions still check for external edits.
+            guard phase == .typing else {
+                guard try target.isUnchanged(from: expected) else { throw StopReason.fieldChanged }
+                return
+            }
             let literal = plan.steps[position].text
+            if keyboard {
+                try target.insert(.type(literal), expecting: expected)
+                try observe(.insertion, from: expected, to: expected)
+                return
+            }
             let result = try expected.inserting(literal)
             let edit: LiteralEdit = replaceSelection ? .replaceSelection(literal) : .setValue(result.text)
             try target.insert(edit, expecting: expected)
@@ -269,35 +357,31 @@ final class TypingSession {
     /// A setter is issued once. Further ticks only read until verified.
     private func observe(_ kind: Pending.Kind, from before: FieldState, to after: FieldState) throws {
         guard phase.active else { return }
-        let extraReads = usesBraveValue ? 12 : 5
-        pending = Pending(kind: kind, before: before, after: after, readsLeft: extraReads)
-        try verify()
+        // A keyboard event is only queued here. The next tick looks for it.
+        pending = Pending(kind: kind, before: before, after: after, readsLeft: keyboard ? 50 : 5)
+        if !keyboard { try verify() }
     }
 
     private func verify() throws {
         guard phase.active, var change = pending else { return }
         let observed: FieldState
-        if usesBraveValue && change.kind == .insertion && !change.awaitingCaret && change.readsLeft > 0 {
-            guard let state = try target.insertionReadback(expecting: change.after) else {
-                // Brave value insertion only. Spend one existing poll on a
-                // fresh, strict read. Even a rollback to 'before' must stop.
-                change.awaitingCaret = true
-                change.readsLeft -= 1
-                pending = change
-                return
-            }
-            observed = state
-        } else {
+        do {
             observed = try target.checkedState()
+        } catch StopReason.missingCaret where keyboard && change.readsLeft > 0 {
+            change.readsLeft -= 1
+            pending = change
+            return
         }
         guard phase.active else { return }
-        guard observed == change.after else {
-            guard !change.awaitingCaret && observed == change.before else {
+        guard confirms(observed, change) else {
+            guard change.readsLeft > 0, keyboard || observed == change.before else {
+                if observed == change.before { throw StopReason.editNotObserved }
                 if change.kind == .selection { throw StopReason.fieldChanged }
-                if observed.text.utf8.elementsEqual(change.after.text.utf8) { throw StopReason.caretUnverified }
-                throw StopReason.unverified
+                let landed = keyboard && change.kind == .insertion
+                    ? observed.shows(plan.steps[position].text, typedInto: change.before)
+                    : observed.text.utf8.elementsEqual(change.after.text.utf8)
+                throw landed ? StopReason.caretUnverified : StopReason.unverified
             }
-            guard change.readsLeft > 0 else { throw StopReason.editNotObserved }
             change.readsLeft -= 1
             pending = change
             return
@@ -310,7 +394,7 @@ final class TypingSession {
             try removeTake(from: change.after)
             return
         case .removal:
-            expected = checkpoint
+            expected = observed
             position = segmentStart
             replayReady = true
             phase = .waiting
@@ -321,7 +405,7 @@ final class TypingSession {
             checkpoint = expected
             segmentStart = position
         }
-        expected = change.after
+        expected = observed
         let boundary = plan.steps[position].pauseAfter
         position += 1
         if position == plan.steps.count {
@@ -329,11 +413,24 @@ final class TypingSession {
         } else if presenter && boundary {
             phase = .waiting
         }
+        if rewindRequested {
+            rewindRequested = false
+            rewind()
+        }
+    }
+
+    /// Browser text and caret come from the page, not from a prediction. The
+    /// caret must be collapsed and must have moved past the typed group.
+    private func confirms(_ observed: FieldState, _ change: Pending) -> Bool {
+        guard keyboard else { return observed == change.after }
+        guard change.kind == .insertion else { return observed.looksLike(change.after) }
+        return observed.selection.length == 0 && observed.selection != change.before.selection
+            && observed.shows(plan.steps[position].text, typedInto: change.before)
     }
 
     func nextDelay(settings: TimingSettings, sample: Double = .random(in: -1...1),
                    now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval {
-        if pending != nil { return 0.04 }
+        if pending != nil { return keyboard ? 0.02 : 0.04 }
         if phase != .typing { return 0.20 }
         return settings.delay(after: position > 0 ? plan.steps[position - 1].text : "",
                               next: position < plan.steps.count ? plan.steps[position].text : nil,

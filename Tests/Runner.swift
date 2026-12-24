@@ -24,32 +24,28 @@ func expect<T>(throws reason: StopReason, file: StaticString = #fileID, line: UI
     static func main() {
         let plan = TypingPlanTests()
         let session = SessionTests()
+        let browser = BrowserTests()
         let composerTests: [(String, () throws -> Void)] = [
             ("Native Enter-to-submit fixture", AppKitTests().noSubmitOrNavigation),
             ("Native same-field caret movement and selection", AppKitTests().caretOrSelectionMovedInOriginalView),
             ("Clipboard snapshot, races and later copy", AppKitTests().clipboardSnapshotAndRaces),
-            ("AppKit multiline replay with the Brave setter policy", AppKitTests().browserValueReplay),
+            ("AppKit multiline replay with whole-value updates", AppKitTests().wholeValueReplay),
             ("AppKit guarded take and replay", AppKitTests().rewindAppKit),
             ("Same-length edits at the AppKit write boundary", AppKitTests().sameLengthEditBeforeWrite)
         ]
         var tests: [(String, () throws -> Void)] = [
             ("Missing or ambiguous AX selection", AppKitTests().inaccessibleOrMultipleSelectionsAreRefused),
             ("Distinct shortcut defaults", AppKitTests().shortcutsAreDistinct),
-            ("Brave tree request requires a new Start and restores its flag", BraveFocusTests().coldStart),
-            ("Early Brave retries keep the original deadline", BraveFocusTests().earlyRetryKeepsOriginalDeadline),
-            ("Preparation expiry preserves a late retry warning", BraveFocusTests().lateRetryWarning),
-            ("Brave deadline survives a delayed timer", BraveFocusTests().deadlineSurvivesDelayedTimer),
-            ("Expired or cancelled captures cannot start", BraveFocusTests().invalidatedCaptureCannotStart),
-            ("Brave flag and deadline rechecked at handoff", BraveFocusTests().rechecksPreparedFlagBeforeStarting),
-            ("Menu cancellation during preparation and rewind", BraveFocusTests().menuCancellation),
-            ("Brave retries require the same confirmed process", BraveFocusTests().refusesUnconfirmedRetries),
-            ("Unconfirmed and preexisting Brave state", BraveFocusTests().refusesUnsupportedAndExistingState),
-            ("Empty Brave area with ineffective selected-text writes", session.braveEmptyArea),
-            ("Brave value preference limited to empty multiline areas", session.braveScope),
-            ("Delayed Brave readback without duplicate writes", session.braveDelayedReadback),
-            ("Brave missing caret after insertion and strict follow-up", session.braveMissingCaret),
-            ("Missing caret outside verified Brave text", session.missingCaretLimits),
-            ("Unverified Brave edits never retry or switch setters", session.braveFailedReadback),
+            ("Start delivery, independent shortcut conflicts and held keys", AppKitTests().startDelivery),
+            ("Foreground Brave request and one command", BraveFocusTests().foregroundRequest),
+            ("Brave interruption during capture", BraveFocusTests().interruptedCapture),
+            ("Foreground Brave request ownership", BraveFocusTests().foregroundOwnership),
+            ("Grouped typing in a native field", session.groupedChat),
+            ("Browser typing with drifting carets and whitespace", browser.types),
+            ("Browser line breaks never travel alone", browser.lineBreaks),
+            ("Browser placeholder, middle of text and selection", browser.insertionPoints),
+            ("Browser stops without another keystroke", browser.stops),
+            ("Browser rewind, in flight and in place", browser.rewind),
             ("Workspace interruptions", BraveFocusTests().interruptionPolicy),
             ("Rewind while typing or paused", RewindTests().partialSentence),
             ("Rewind a Unicode sentence at a presenter wait", RewindTests().secondSentence),

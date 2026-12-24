@@ -69,7 +69,7 @@ struct SettingsView: View {
                         TimingSettings(wpm: value, variationPercent: model.timing.variationPercent, wordPauseMS: model.timing.wordPauseMS)
                     }
                     rule
-                    slider("Timing variation", "waveform.path", "Random delay between letters", palette.amber,
+                    slider("Timing variation", "waveform.path", "Random delay between groups", palette.amber,
                            model.timing.variationPercent, TimingSettings.variations, "%") { value in
                         TimingSettings(wpm: model.timing.wpm, variationPercent: value, wordPauseMS: model.timing.wordPauseMS)
                     }
@@ -99,12 +99,12 @@ struct SettingsView: View {
                     let sample = "Ready for take two?"
                     guard playing else { preview = sample; return }
                     preview = ""
-                    let chars = Array(sample)
-                    for (i, ch) in chars.enumerated() {
+                    let steps = TypingPlan(sample).steps
+                    for (i, step) in steps.enumerated() {
                         guard !Task.isCancelled else { return }
-                        preview.append(ch)
-                        let next = i + 1 < chars.count ? String(chars[i + 1]) : nil
-                        let delay = model.timing.delay(after: String(ch), next: next)
+                        preview += step.text
+                        let next = i + 1 < steps.count ? steps[i + 1].text : nil
+                        let delay = model.timing.delay(after: step.text, next: next)
                         do { try await Task.sleep(nanoseconds: UInt64(1e9 * delay)) } catch { return }
                     }
                     playing = false

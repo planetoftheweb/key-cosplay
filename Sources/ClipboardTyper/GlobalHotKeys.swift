@@ -22,13 +22,10 @@ enum TyperAction: UInt32, CaseIterable {
 /// Carbon delivers only the registered shortcuts, so the app never needs to
 /// monitor the user's other keys.
 final class GlobalHotKeys {
-    private static let signature: OSType = 0x43547970 // CTyp
+    let bindings = ShortcutBindings()
     private let handler: (TyperAction) -> Void
     private var eventHandler: EventHandlerRef?
-    private var registrations: [UInt32: (ref: EventHotKeyRef, action: TyperAction)] = [:]
-    private var held: Set<UInt32> = []
-    private(set) var nextArrowAvailable = false
-    private(set) var rewindAvailable = false
+    private var registrations: [EventHotKeyRef] = []
 
     init(handler: @escaping (TyperAction) -> Void) throws {
         self.handler = handler
@@ -38,66 +35,90 @@ final class GlobalHotKeys {
         }
         let status = InstallEventHandler(target, { _, event, context in
             guard let event, let context else { return OSStatus(eventNotHandledErr) }
-            return Unmanaged<GlobalHotKeys>.fromOpaque(context).takeUnretainedValue().receive(event)
+            let keys = Unmanaged<GlobalHotKeys>.fromOpaque(context).takeUnretainedValue()
+            return keys.bindings.receive(event, handler: keys.handler)
         }, types.count, types, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
-        guard status == noErr else { throw RegistrationError(status: status, action: nil) }
+        guard status == noErr else { throw RegistrationError(status: status) }
 
-        // All bindings use the same modifiers. Their physical key codes give
-        // N and Right Arrow independent press and release IDs for Next.
-        func register(_ action: TyperAction, code: UInt32) -> OSStatus {
+        bindings.register { code, id in
             var registration: EventHotKeyRef?
-            let status = RegisterEventHotKey(
-                code, UInt32(controlKey | optionKey | cmdKey),
-                EventHotKeyID(signature: Self.signature, id: code),
-                target, OptionBits(kEventHotKeyExclusive), &registration
-            )
-            guard status == noErr else { return status }
+            let result = RegisterEventHotKey(code, UInt32(controlKey | optionKey | cmdKey), id,
+                                             target, OptionBits(kEventHotKeyExclusive), &registration)
+            guard result == noErr else { return result }
             guard let registration else { return OSStatus(paramErr) }
-            registrations[code] = (registration, action)
+            registrations.append(registration)
             return noErr
         }
-
-        for action in [TyperAction.start, .pause, .next, .cancel] {
-            let status = register(action, code: action.keyCode)
-            guard status == noErr else { throw RegistrationError(status: status, action: action) }
-        }
-        nextArrowAvailable = register(.next, code: UInt32(kVK_RightArrow)) == noErr
-        rewindAvailable = register(.rewind, code: TyperAction.rewind.keyCode) == noErr
     }
 
     deinit {
-        for binding in registrations.values { UnregisterEventHotKey(binding.ref) }
+        for ref in registrations { UnregisterEventHotKey(ref) }
         if let eventHandler { RemoveEventHandler(eventHandler) }
     }
 
-    private func receive(_ event: EventRef) -> OSStatus {
+    private struct RegistrationError: LocalizedError {
+        let status: OSStatus
+        var errorDescription: String? { "Couldn't install shortcut handler (\(status)). Use the menu." }
+    }
+}
+
+/// Keep registration separate from delivery. A conflict on another command
+/// must never tear down a successfully registered Type shortcut.
+final class ShortcutBindings {
+    private static let signature: OSType = 0x43547970 // CTyp
+    private var actions: [UInt32: TyperAction] = [:]
+    private var failures: [UInt32: OSStatus] = [:]
+    private var held: Set<UInt32> = []
+    private(set) var startPresses = 0
+
+    func register(_ attempt: (UInt32, EventHotKeyID) -> OSStatus) {
+        func bind(_ action: TyperAction, _ code: UInt32) {
+            let status = attempt(code, EventHotKeyID(signature: Self.signature, id: code))
+            if status == noErr { actions[code] = action }
+            else { failures[code] = status }
+        }
+        for action in TyperAction.allCases { bind(action, action.keyCode) }
+        bind(.next, UInt32(kVK_RightArrow))
+    }
+
+    var nextArrowAvailable: Bool { actions[UInt32(kVK_RightArrow)] == .next }
+
+    func available(_ action: TyperAction) -> Bool { actions.values.contains(action) }
+
+    func failure(_ action: TyperAction) -> String? {
+        guard let status = failures[action.keyCode] else { return nil }
+        return status == OSStatus(eventHotKeyExistsErr) ? "\(action.shortcut) in use"
+            : "\(action.shortcut) unavailable (\(status))"
+    }
+
+    var startStatus: String {
+        if let failure = failure(.start) { return failure + " · Use Type Clipboard" }
+        let key = TyperAction.start
+        if held.contains(key.keyCode) { return "\(key.shortcut) held · \(startPresses) received · Release V" }
+        return "\(key.shortcut) registered · \(startPresses) received"
+    }
+
+    func receive(_ event: EventRef, handler: (TyperAction) -> Void) -> OSStatus {
         var id = EventHotKeyID()
         let status = GetEventParameter(
             event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
             nil, MemoryLayout<EventHotKeyID>.size, nil, &id
         )
-        guard status == noErr, id.signature == Self.signature,
-              let binding = registrations[id.id] else { return OSStatus(eventNotHandledErr) }
+        guard status == noErr, GetEventClass(event) == OSType(kEventClassKeyboard),
+              id.signature == Self.signature,
+              let action = actions[id.id] else { return OSStatus(eventNotHandledErr) }
 
-        // Holding Next must never advance past a second sentence.
-        if GetEventKind(event) == UInt32(kEventHotKeyReleased) {
+        // A missing release must never turn a held key into another Start.
+        switch GetEventKind(event) {
+        case UInt32(kEventHotKeyReleased):
             held.remove(id.id)
-        } else if held.insert(id.id).inserted {
-            handler(binding.action)
+        case UInt32(kEventHotKeyPressed):
+            if held.insert(id.id).inserted {
+                if action == .start { startPresses += 1 }
+                handler(action)
+            }
+        default: return OSStatus(eventNotHandledErr)
         }
         return noErr
-    }
-
-    private struct RegistrationError: LocalizedError {
-        let status: OSStatus
-        let action: TyperAction?
-
-        var errorDescription: String? {
-            guard let action else { return "Couldn't install shortcut handler (\(status))." }
-            if status == OSStatus(eventHotKeyExistsErr) {
-                return "\(action.shortcut) is in use. Free the shortcut and relaunch Key Cosplay."
-            }
-            return "Couldn't register \(action.shortcut) (\(status))."
-        }
     }
 }

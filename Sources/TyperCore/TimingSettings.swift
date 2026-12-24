@@ -36,21 +36,23 @@ struct TimingSettings: Equatable {
                elapsed: TimeInterval = 0) -> TimeInterval {
         let interval = 60.0 / (5.0 * Double(wpm))
         let variation = 1 + min(1, max(-1, sample)) * Double(variationPercent) / 100
-        let weight: Double
-        switch text {
-        case "\n", "\u{2028}", "\u{2029}": weight = 2.1
-        case ".", "!", "?", "。", "！", "？": weight = 1.8
-        case ",", ":", ";", "，": weight = 1.35
-        case " ": weight = 0.85
-        default: weight = 1.0
+        var weight = 0.0
+        for character in text {
+            switch character {
+            case "\n", "\u{2028}", "\u{2029}": weight += 2.1
+            case ".", "!", "?", "。", "！", "？": weight += 1.8
+            case ",", ":", ";", "，": weight += 1.35
+            case " ": weight += 0.85
+            default: weight += 1
+            }
         }
         // A word is any non-whitespace run, including code and punctuation.
         // Add the fixed pause once before the gap. Blank lines and indentation
         // still get their usual per-character timing without repeated pauses.
         let endsWord = text.last?.isWhitespace == false && next?.first?.isWhitespace == true
-        // Time spent checking this character counts toward its interval. Never
+        // Time spent checking this group counts toward its interval. Never
         // carry lateness into the next step or consume an explicit word pause.
-        let remaining = max(0.010, interval * weight * variation - max(0, elapsed))
+        let remaining = max(0.010, interval * (text.isEmpty ? 1 : weight) * variation - max(0, elapsed))
         return remaining + (endsWord ? Double(wordPauseMS) / 1000 : 0)
     }
 }

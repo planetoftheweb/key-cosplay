@@ -10,7 +10,7 @@ Use a sample you’d be comfortable showing on camera. Key Cosplay reads the tex
 
 ## While a run is active
 
-The app keeps the snapshot, expected field text, edit checkpoints and selection in memory. It reads the destination again during typing, pauses and presenter waits. It checks the original app, window, field, exact text and selection before editing. Rewind verifies the part of the current take that belongs to the run.
+The app keeps the snapshot, expected field text, edit checkpoints and selection in memory. It reads the destination again during typing, pauses and presenter waits. It checks the original app, window, field, text and selection before editing. In browsers it compares visible characters, not whitespace. Rewind verifies the part of the current take that belongs to the run.
 
 If a check fails, typing stops. macOS performs the check and the write in separate calls. An editor can report stale state or change in that interval. An in-flight edit, including a rewind, can still take effect. Check the text and selection after a stop.
 
@@ -22,7 +22,9 @@ You control **Accessibility** in System Settings → Privacy & Security. That pe
 
 The app registers specific global shortcuts and observes app deactivation, space changes, sleep and session interruptions. It doesn’t record ordinary keystrokes or request Input Monitoring. It refuses fields that Accessibility reports as secure or protected. A custom field may omit that information. Don’t use passwords, access keys or confidential drafts.
 
-If Brave reports no focused field, Key Cosplay can temporarily ask Brave to expose its web accessibility tree. The request affects the browser process. No text is typed on that attempt. Confirm the caret and start again within 20 seconds. The app tries to restore the previous flag after timeout, cancellation, focus loss, completion or normal quit. A crash or browser refusal can prevent cleanup.
+While Brave is in front, Key Cosplay can ask it to expose its web accessibility tree, including before you choose Type Clipboard. This temporary request affects the whole browser process. It can stay active between runs. Preparation checks only the browser’s accessibility flag. It doesn’t inspect fields, read the clipboard or queue typing.
+
+If Key Cosplay enabled the flag, it tries to restore it when Brave loses focus, you change spaces, the Mac sleeps, the session becomes inactive or you quit. A crash or browser refusal can prevent cleanup. An already enabled flag is left alone.
 
 ## Storage, logs and network
 
@@ -30,4 +32,4 @@ Key Cosplay saves typing speed, timing variation, word pause and Presenter Mode 
 
 **Open Offline Rehearsal** opens a bundled local file in your browser. The page displays the text and its whitespace in the tab. It has no submission route, remote assets or storage calls. **Reset both** clears the page’s fields, previews and counters. The browser may retain history or restore tab contents, and extensions may have access.
 
-The app inserts literal text. It doesn’t press Return, Option-Return or Tab. The destination, browser extensions, macOS services, diagnostic tools and screen recorders have their own behavior. Use harmless text and avoid destinations that act on input changes alone.
+The app inserts literal text. It doesn’t press Return, Option-Return or Tab. In browsers and Electron apps, it posts keyboard text events to the verified process, and Rewind posts one Backspace. The destination, browser extensions, macOS services, diagnostic tools and screen recorders have their own behavior. Use harmless text and avoid destinations that act on input changes alone.

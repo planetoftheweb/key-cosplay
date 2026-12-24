@@ -1,4 +1,4 @@
-/// A snapshot of the plain text, with one insertion per extended grapheme cluster.
+/// Each step is a single literal insertion, never part of a grapheme.
 public struct TypingPlan: Sendable {
     public struct Step: Equatable, Sendable {
         public let text: String
@@ -7,15 +7,51 @@ public struct TypingPlan: Sendable {
 
     public let text: String
     public let steps: [Step]
+    /// False if a line break can't be delivered to a browser as plain text.
+    public private(set) var keyboardSafe = true
 
-    public init(_ raw: String) {
+    /// With keyboard delivery, a line break always travels with the next
+    /// visible character. ProseMirror turns a break followed only by whitespace
+    /// into Enter, which would send. macOS drops longer strings that start with
+    /// a break. A trailing break has nothing to travel with, so leave it off.
+    public init(_ raw: String, grouped: Bool = true, keyboard: Bool = false) {
         // Swift treats CRLF as one Character. Leave all other whitespace intact.
-        let characters: [Character] = raw.map { $0 == "\r\n" || $0 == "\r" ? "\n" : $0 }
+        var characters: [Character] = raw.map { $0 == "\r\n" || $0 == "\r" ? "\n" : $0 }
+        if keyboard {
+            let content = (characters.lastIndex { !$0.isWhitespace } ?? -1) + 1
+            if characters[content...].contains(where: \.isNewline) {
+                characters.removeSubrange(content...)
+            }
+        }
         text = String(characters)
         let pauses = Self.sentenceEnds(in: characters)
-        steps = characters.enumerated().map { index, character in
-            Step(text: String(character), pauseAfter: pauses.contains(index))
+        var result = [Step]()
+        var start = 0
+        for index in characters.indices {
+            let end = index + 1
+            if keyboard && characters[start].isNewline {
+                guard !characters[index].isWhitespace else { continue }
+                let text = String(characters[start..<end])
+                // A byte order mark after a break also made ProseMirror press Enter.
+                let invisible = characters[index].unicodeScalars.allSatisfy(\.properties.isDefaultIgnorableCodePoint)
+                if characters[start] != "\n" || text.utf16.count > 3 || invisible { keyboardSafe = false }
+                result.append(Step(text: text, pauseAfter: pauses.contains(index)))
+                start = end
+                continue
+            }
+            // Keep a visible rhythm without a separate AX transaction per letter.
+            // End before whitespace so a word pause never lands inside a group.
+            let boundary = pauses.contains(index)
+            let endsWord = end < characters.count && !characters[index].isWhitespace && characters[end].isWhitespace
+            let beforeBreak = keyboard && end < characters.count && characters[end].isNewline
+            // Tab is a command key to a browser unless it arrives by itself.
+            let tab = keyboard && (characters[index] == "\t" || (end < characters.count && characters[end] == "\t"))
+            if !grouped || end - start == 2 || boundary || endsWord || beforeBreak || tab || end == characters.count {
+                result.append(Step(text: String(characters[start..<end]), pauseAfter: boundary))
+                start = end
+            }
         }
+        steps = result
     }
 
     private static let unspaced = Set("。｡！？")

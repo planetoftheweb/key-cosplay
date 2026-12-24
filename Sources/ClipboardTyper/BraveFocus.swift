@@ -1,27 +1,29 @@
 import AppKit
 import ApplicationServices
 
-/// Brave can expose its chrome while its page has no accessibility tree.
-/// Ask for the tree only after an explicit Start with no reported field.
-/// This is a temporary client request to Brave, not a macOS permission.
+/// A foreground-only request for Brave's accessibility tree. There is no
+/// pending Start, field handle, clipboard snapshot or typing callback here.
 final class BraveFocus {
     static let bundleIdentifier = "com.brave.Browser"
-    private let now: () -> TimeInterval
     private var readFlag: (() -> Bool?)?
     private var restore: (() -> Void)?
-    private var expiry: Timer?
     private(set) var pid: pid_t?
-    private(set) var preparationID: UUID?
-    private(set) var preparationDeadline: TimeInterval?
-    var onExpiration: (() -> Void)?
+    private(set) var generation = UUID()
+    private var preparing = false
 
-    init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
-        self.now = now
-    }
-
-    func prepare(_ app: AXUIElement, pid: pid_t, bundleID: String?) -> StopReason {
+    func prepareFrontmost() {
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              front.bundleIdentifier == Self.bundleIdentifier, AXIsProcessTrusted() else {
+            if pid != nil { finish() }
+            return
+        }
+        let id = front.processIdentifier
+        let app = AXUIElementCreateApplication(id)
+        AXUIElementSetMessagingTimeout(app, 0.3)
         let key = "AXEnhancedUserInterface" as CFString
-        return prepare(pid: pid, bundleID: bundleID, read: {
+        prepare(pid: id, bundleID: front.bundleIdentifier, isFront: {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == id
+        }, read: {
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(app, key, &value) == .success else { return nil }
             return value as? Bool
@@ -30,93 +32,52 @@ final class BraveFocus {
         })
     }
 
-    func prepare(pid: pid_t, bundleID: String?, read: @escaping () -> Bool?,
-                 write: @escaping (Bool) -> AXError) -> StopReason {
-        guard bundleID == Self.bundleIdentifier else { return .noFocusedField }
-        if restore != nil {
-            // A second Start can beat the page's accessibility tree. Keep the
-            // original request and deadline, but still require a new Start.
-            guard self.pid == pid, let id = preparationID,
-                  confirmed(id, read: read) else { return .noFocusedField }
-            return .braveWaiting
+    func prepare(pid: pid_t, bundleID: String?, isFront: () -> Bool,
+                 read: @escaping () -> Bool?, write: @escaping (Bool) -> AXError) {
+        guard !preparing, bundleID == Self.bundleIdentifier, isFront() else { return }
+        preparing = true
+        defer { preparing = false }
+        if self.pid == pid {
+            // The browser can drop the request while still in front. Only
+            // renew it before a command, never during capture or a run.
+            let token = generation
+            guard read() == false, token == generation, isFront() else { return }
         }
-        guard read() == false else { return .noFocusedField }
-        // Some Brave builds return .notImplemented even when the request works.
-        // Read back the flag. Never use this return code as proof of focus.
+        if self.pid != nil { finish() }
+        let token = generation
+        // Never take ownership of an existing or unreadable request.
+        guard read() == false, generation == token, isFront() else { return }
+        // Brave may return notImplemented even when the flag changes.
         _ = write(true)
-        self.pid = pid
-        let id = UUID()
-        preparationID = id
-        preparationDeadline = now() + 20
-        readFlag = read
-        restore = { if read() == true { _ = write(false) } }
-        scheduleExpiry(id)
-        guard confirmed(id, read: read) else { return .noFocusedField }
-        // There was no field to pin at the initial shortcut. Never bind the
-        // same run to a field discovered after the request, even if it is fast.
-        return .bravePrepared
-    }
-
-    func startFailed(_ error: Error) {
-        switch error as? StopReason {
-        case .bravePrepared, .braveWaiting: break // Keep only the original, expiring request.
-        default: finish()
-        }
-    }
-
-    private func scheduleExpiry(_ id: UUID) {
-        guard let deadline = preparationDeadline else { return }
-        let timer = Timer(timeInterval: max(0, deadline - now()), repeats: false) { [weak self] _ in
-            guard let self, self.preparationID == id else { return }
-            self.expireIfNeeded()
-            if self.preparationID == id { self.scheduleExpiry(id) }
-        }
-        expiry = timer
-        RunLoop.main.add(timer, forMode: .common)
-    }
-
-    // The main run loop may be busy capturing the field when the timer is due.
-    func expireIfNeeded() {
-        guard let deadline = preparationDeadline, now() >= deadline else { return }
-        finish()
-        onExpiration?()
-    }
-
-    private func confirmed(_ id: UUID, read: () -> Bool?) -> Bool {
-        expireIfNeeded()
-        guard preparationID == id else { return false }
         let enabled = read()
-        // The AX read itself may block or allow cancellation.
-        expireIfNeeded()
-        return preparationID == id && enabled == true
+        let cleanup = { if read() == true { _ = write(false) } }
+        guard generation == token, isFront(), enabled == true else {
+            if enabled != false { cleanup() }
+            return
+        }
+        self.pid = pid
+        readFlag = read
+        restore = cleanup
     }
 
-    // Reject stale captures before reading the clip and again at handoff.
-    func validateCapture(pid: pid_t, preparationID captured: UUID?) throws {
-        expireIfNeeded()
-        guard captured == preparationID else { throw StopReason.preparationEnded }
-        guard captured == nil ? self.pid == nil : self.pid == pid else { throw StopReason.focus }
-    }
-
-    func beginRun(pid: pid_t, preparationID captured: UUID?) throws {
-        try validateCapture(pid: pid, preparationID: captured)
-        guard let captured else { return } // Ordinary Start without a Brave preparation.
-        guard let readFlag, confirmed(captured, read: readFlag) else { throw StopReason.preparationEnded }
-        clearPreparation()
-    }
-
-    private func clearPreparation() {
-        expiry?.invalidate()
-        expiry = nil
-        readFlag = nil
-        preparationID = nil
-        preparationDeadline = nil
+    // The flag is never proof of a field. Also invalidate a capture if an
+    // interruption happened during an AX call, even if the same PID is back.
+    func validateCapture(pid: pid_t, generation token: UUID, handoff: Bool = false) throws {
+        guard !preparing, generation == token, self.pid == nil || self.pid == pid else {
+            throw StopReason.focus
+        }
+        if handoff, let readFlag {
+            let enabled = readFlag()
+            guard generation == token else { throw StopReason.focus }
+            guard enabled == true else { throw StopReason.noFocusedField }
+        }
     }
 
     func finish() {
-        clearPreparation()
+        generation = UUID()
         let cleanup = restore
         restore = nil
+        readFlag = nil
         pid = nil
         cleanup?()
     }

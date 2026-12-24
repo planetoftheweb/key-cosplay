@@ -1,7 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p build
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --preview ) ]]; then
+    echo "Usage: Scripts/build [--preview]" >&2
+    exit 2
+fi
 # Stage outside synced folders so Finder metadata cannot interrupt signing.
 stage="$(mktemp -d "${TMPDIR:-/tmp}/KeyCosplay.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
@@ -21,9 +24,34 @@ cp -X Resources/Info.plist "$app/Contents/"
 cp -X Resources/Jade.png LICENSE PRIVACY.md THIRD_PARTY_NOTICES.md "$resources/"
 # The same offline fixture works from the source tree and beside the bundled assets.
 sed 's|\.\./\.\./Resources/||g' Tests/Fixtures/chat.html > "$resources/chat.html"
+if [[ ${1:-} == --preview ]]; then
+    # Give this ad hoc build its own Accessibility entry before signing.
+    tag="$(shasum -a 256 "$app/Contents/MacOS/KeyCosplay" | cut -c1-8)"
+    name="Key Cosplay Preview $tag"
+    plist="$app/Contents/Info.plist"
+    plutil -replace CFBundleIdentifier -string "local.skydive.ClipboardTyper.preview.b$tag" "$plist"
+    plutil -replace CFBundleName -string "$name" "$plist"
+    plutil -replace CFBundleDisplayName -string "$name" "$plist"
+    mv "$app" "$stage/$name.app"
+    app="$stage/$name.app"
+fi
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict --verbose=2 "$app"
+if [[ ${1:-} == --preview ]]; then
+    folder="$HOME/Key Cosplay Builds"
+    out="$folder/$name.app"
+    if [[ -L "$folder" || -L "$out" || -e "$out" ]]; then
+        echo "Refusing to overwrite a preview or follow a link: $out" >&2
+        exit 1
+    fi
+    mkdir -p "$folder"
+    ditto --norsrc --noextattr "$app" "$out"
+    codesign --verify --strict --verbose=2 "$out"
+    printf 'Built %s\n' "$out"
+    exit 0
+fi
+mkdir -p build
 ditto --norsrc --noextattr -c -k --keepParent "$app" "$stage/Key Cosplay.zip"
 # Do not merge an old bundle's resources into the new build.
 out="build/Key Cosplay.app"

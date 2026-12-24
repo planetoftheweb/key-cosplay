@@ -17,9 +17,8 @@ private final class RewindField: LiteralTarget {
     var ranges = [NSRange]()
     var writes = [LiteralEdit]()
 
-    init(_ text: String = "", selection: NSRange? = nil, replace: Bool = true, brave: Bool = false) {
-        capabilities = FieldCapabilities(multiline: true, replaceSelection: replace, setValue: true,
-                                         preferValueWhenEmpty: brave)
+    init(_ text: String = "", selection: NSRange? = nil, replace: Bool = true, wholeValue: Bool = false) {
+        capabilities = FieldCapabilities(multiline: true, replaceSelection: replace && !wholeValue, setValue: true)
         state = FieldState(text: text, selection: selection ?? NSRange(location: text.utf16.count, length: 0))
     }
 
@@ -54,12 +53,13 @@ private final class RewindField: LiteralTarget {
         switch edit {
         case .replaceSelection(let text): state = try state.inserting(text)
         case .setValue(let text): state = FieldState(text: text, selection: NSRange(location: text.utf16.count, length: 0))
+        case .type, .deleteSelection: expect(false)
         }
         try AccessibilityTarget.requireWriteSuccess(editReply)
     }
 
     func start(_ clip: String, presenter: Bool = true) throws -> TypingSession {
-        try TypingSession(snapshot: clip, presenter: presenter, target: self)
+        try TypingSession(snapshot: clip, presenter: presenter, target: self, grouped: false)
     }
 }
 
@@ -215,8 +215,8 @@ struct RewindTests {
     }
 
     func delayedRewindAndReplay() throws {
-        for brave in [false, true] {
-            let field = RewindField(brave ? "" : "keep:", brave: brave)
+        for wholeValue in [false, true] {
+            let field = RewindField(wholeValue ? "" : "keep:", wholeValue: wholeValue)
             let checkpoint = field.state
             let run = try field.start("A. B")
             run.tick()
@@ -226,7 +226,7 @@ struct RewindTests {
             field.selectionEffect = .ignored
             field.writeEffect = .ignored
             run.rewind()
-            if !brave {
+            if !wholeValue {
                 run.tick()
                 run.nextSentence()
                 run.rewind()
@@ -235,16 +235,16 @@ struct RewindTests {
                 field.state = FieldState(text: typed.text, selection: NSRange(location: 5, length: 2))
                 run.tick()
             }
-            let writes: [LiteralEdit] = brave ? [.setValue("A"), .setValue("A."), .setValue("")]
+            let writes: [LiteralEdit] = wholeValue ? [.setValue("A"), .setValue("A."), .setValue("")]
                 : [.replaceSelection("A"), .replaceSelection("."), .replaceSelection("")]
-            for _ in 0..<(brave ? 8 : 3) {
+            for _ in 0..<(3) {
                 run.rewind()
                 run.togglePause()
                 run.nextSentence()
                 run.tick()
                 expect(run.phase == .rewinding && !run.replayReady && run.position == 2)
                 expect(run.nextDelay(settings: .defaults) == 0.04)
-                expect(field.writes == writes && field.ranges.count == (brave ? 0 : 1))
+                expect(field.writes == writes && field.ranges.count == (wholeValue ? 0 : 1))
             }
             field.state = checkpoint
             field.writeEffect = .normal
@@ -263,7 +263,7 @@ struct RewindTests {
         for selecting in [true, false] {
             for terminal in [TypingSession.Phase.cancelled, .stopped(.focus), .stopped(.editNotObserved),
                              .stopped(.writeUncertain)] {
-                let field = RewindField(brave: !selecting)
+                let field = RewindField(wholeValue: !selecting)
                 let run = try field.start("AB")
                 run.tick()
                 field.selectionEffect = .ignored
@@ -313,9 +313,9 @@ struct RewindTests {
 
     func wrongCheckpointAfterRemoval() throws {
         let original = "\u{212B}"
-        for brave in [true, false] {
+        for wholeValue in [true, false] {
             for normalized in [false, true] {
-                let field = RewindField(brave: brave)
+                let field = RewindField(wholeValue: wholeValue)
                 let run = try field.start(original + ". BC")
                 run.tick()
                 run.tick()
@@ -344,9 +344,9 @@ struct RewindTests {
             expect(throws: StopReason.writeUncertain) { try AccessibilityTarget.requireWriteSuccess(status) }
         }
         expect(throws: StopReason.rejected) { try AccessibilityTarget.requireWriteSuccess(.attributeUnsupported) }
-        for brave in [false, true] {
+        for wholeValue in [false, true] {
             for rewind in [false, true] {
-                let field = RewindField(brave: brave)
+                let field = RewindField(wholeValue: wholeValue)
                 let run = try field.start("A\nB")
                 run.tick()
                 field.editReply = .cannotComplete
@@ -358,7 +358,7 @@ struct RewindTests {
                 run.rewind()
                 for _ in 0..<15 { run.tick() }
                 expect(run.phase == .stopped(.writeUncertain) && !run.replayReady)
-                let edits: [LiteralEdit] = brave ? [.setValue("A"), .setValue(rewind ? "" : "A\n")]
+                let edits: [LiteralEdit] = wholeValue ? [.setValue("A"), .setValue(rewind ? "" : "A\n")]
                     : [.replaceSelection("A"), .replaceSelection(rewind ? "" : "\n")]
                 expect(field.writes == edits)
             }
