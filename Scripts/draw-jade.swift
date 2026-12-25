@@ -110,7 +110,7 @@ struct Plate {
         line(p("M -16 41 L -16 49 L 66 49 L 66 41"),3,ink,0.35)
     }
 
-    func guardian() {
+    func backdrop() {
         grade(tile,[0x0A504B,0x33957F,0x8BD8B5,0x2C8377,0x144251],0.18,1)
         glow(512,275,583,0xFFFFBA,0.75)
         grade(disk(512,503,366),[0xFFFFC9,0xFFDA85,0xD47246],0.16,1)
@@ -130,6 +130,9 @@ struct Plate {
             }
         }
 
+    }
+
+    func guardian() {
         c.setShadow(offset:CGSize(width:0,height:-17),blur:22,color:color(ink,0.54))
         c.beginTransparencyLayer(auxiliaryInfo:nil)
         // Three overlapping lacquered neck lames with gold lacing.
@@ -286,7 +289,7 @@ struct Plate {
 
 }
 
-func render(_ draw: (Plate) -> Void) throws {
+func render(mascot: Bool) throws {
     let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024,
         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -295,26 +298,31 @@ func render(_ draw: (Plate) -> Void) throws {
     c.scaleBy(x: 1,y: -1)
     c.setLineJoin(.round)
     let plate = Plate(c:c)
-    plate.clip(tile) {
-        draw(plate)
-        plate.line(tile, 9, 0xFFFFFF,0.14)
-        // A fine grain unifies the printed colors and breaks up long gradients.
-        var seed = UInt32(13579)
-        let grain = Data((0..<1048576).map { _ -> UInt8 in
-            seed = seed &* 1664525 &+ 1013904223
-            return UInt8(seed >> 24)
-        })
-        let texture = CGImage(width: 1024,height: 1024,bitsPerComponent: 8,bitsPerPixel: 8,
-                              bytesPerRow: 1024,space: CGColorSpaceCreateDeviceGray(),bitmapInfo: [],
-                              provider: CGDataProvider(data: grain as CFData)!, decode: nil,
-                              shouldInterpolate: false,intent: .defaultIntent)!
-        c.setBlendMode(.softLight)
-        c.setAlpha(0.075)
-        c.draw(texture,in: CGRect(x: 0,y: 0,width: 1024,height: 1024))
+    if mascot {
+        plate.guardian()
+    } else {
+        plate.clip(tile) {
+            plate.backdrop()
+            plate.guardian()
+            plate.line(tile, 9, 0xFFFFFF,0.14)
+            // A fine grain unifies the printed colors and breaks up long gradients.
+            var seed = UInt32(13579)
+            let grain = Data((0..<1048576).map { _ -> UInt8 in
+                seed = seed &* 1664525 &+ 1013904223
+                return UInt8(seed >> 24)
+            })
+            let texture = CGImage(width: 1024,height: 1024,bitsPerComponent: 8,bitsPerPixel: 8,
+                                  bytesPerRow: 1024,space: CGColorSpaceCreateDeviceGray(),bitmapInfo: [],
+                                  provider: CGDataProvider(data: grain as CFData)!, decode: nil,
+                                  shouldInterpolate: false,intent: .defaultIntent)!
+            c.setBlendMode(.softLight)
+            c.setAlpha(0.075)
+            c.draw(texture,in: CGRect(x: 0,y: 0,width: 1024,height: 1024))
+        }
     }
     let data = bitmap.representation(using: .png,properties: [:])!
     try FileManager.default.createDirectory(atPath: "build", withIntermediateDirectories: true)
-    try data.write(to: URL(fileURLWithPath: "build/Jade.png"), options: .atomic)
+    try data.write(to: URL(fileURLWithPath: mascot ? "build/Samurai.png" : "build/Jade.png"), options: .atomic)
 }
 
-try render { $0.guardian() }
+try render(mascot: CommandLine.arguments.contains("--mascot"))

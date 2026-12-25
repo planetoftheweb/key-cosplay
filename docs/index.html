@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Key Cosplay · Paced typing for video demos</title>
+<meta name="description" content="Turn clipboard text into paced typing for coding demos and presentations. Rehearse, pause and replay a sentence from your Mac menu bar.">
+<link rel="icon" href="jade.png"><link rel="stylesheet" href="style.css"><script src="demo.js" defer></script>
+</head><body>
+<svg class="symbols" aria-hidden="true"><defs>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14" stroke-width="4"/></symbol>
+<symbol id="rewind-icon" viewBox="0 0 24 24"><path d="M11 5 2 12l9 7zM22 5l-9 7 9 7z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="restart" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8 8 0 1 1 2 7"/></symbol>
+</defs></svg>
+<div class="top" id="home">
+<header class="wrap"><a class="brand" href="#home"><img src="jade.png" alt="" width="50" height="50">Key Cosplay</a>
+<nav><a href="#features">Features</a><a href="#faq">FAQ</a><a class="github" href="https://github.com/planetoftheweb/key-cosplay">GitHub ↗</a><a href="https://github.com/sponsors/planetoftheweb?frequency=one-time">♡ Support</a><a class="outline" href="#download">Download <svg><use href="#down"/></svg></a></nav></header>
+<main class="wrap hero">
+<div class="pitch">
+<div class="eyebrow"><i></i> VIDEO DEMOS ON MAC</div>
+<h1>Fewer typos.<br><em>Fewer takes.</em></h1>
+<p>Ever try to type and explain your code at the same time? Copy your script and press <strong>⌥⌘T</strong>. Key Cosplay types it out, pausing at commas and periods. Less to fix in the edit.</p>
+<a class="primary" href="#download"><svg><use href="#down"/></svg> Download for Mac</a>
+<div class="fine">Free &nbsp;·&nbsp; Apple silicon &nbsp;·&nbsp; macOS 13+</div>
+</div>
+<div class="stage" role="region" aria-label="Interactive typing demo">
+<div class="mascot"><span aria-hidden="true">✦</span><img src="samurai.png" alt="Jade, the Key Cosplay samurai with a keyboard mask"><span aria-hidden="true">✦</span></div>
+<div class="terminal">
+<div class="bar"><div class="lights"><b></b><b></b><b></b></div><span id="demo-state">Live demo</span><button id="reset" title="Restart the entire demo" aria-label="Restart demo"><svg><use href="#restart"/></svg></button></div>
+<div class="screen"><span class="prompt">›</span><div><span id="text"></span><span class="caret"></span></div></div>
+<div class="transport">
+<button id="toggle" aria-label="Pause demo"><svg><use href="#pause"/></svg><span>Pause</span></button>
+<button id="rewind" title="Remove the current sentence and wait for replay"><svg><use href="#rewind-icon"/></svg>Rewind</button>
+<label class="present"><input id="presenter" type="checkbox"><span></span>Presenter<span class="mode"> mode</span></label>
+</div>
+<div class="controls"><label for="speed">Speed</label><input id="speed" type="range" min="0.5" max="2" step="0.25" value="1"><output for="speed">1×</output></div>
+</div>
+<div class="deck" aria-hidden="true"><div id="keys"></div></div>
+</div></main></div>
+<section class="wrap features" id="features">
+<div class="eyebrow">HOW IT WORKS</div>
+<h2>One less thing to fix in the edit.</h2>
+<div class="steps">
+<article><div><kbd>⌥</kbd><kbd>⌘</kbd><kbd>T</kbd></div><h3>Keep your line breaks</h3><p>Copy a multiline prompt, click in your editor and press Option–Command–T. Key Cosplay cleans up carriage returns and types each line without pressing Return.</p></article>
+<article><div><kbd>⌥</kbd><kbd>⇧</kbd><kbd>⌘</kbd><kbd>→</kbd></div><h3>Give yourself a beat</h3><p>Presenter mode waits after each sentence. Explain a line, answer a question, then cue the next sentence when you’re ready.</p></article>
+<article><div><kbd>⌥</kbd><kbd>⇧</kbd><kbd>⌘</kbd><kbd>←</kbd></div><h3>Retake a sentence</h3><p>Lost your train of thought? Rewind the sentence you’re on. Key Cosplay checks the text, removes that take and waits for you to replay it.</p></article>
+</div></section>
+<section class="tour wrap"><div><div class="eyebrow">INSIDE THE APP</div><h2>Pause at punctuation.</h2>
+<p>A comma buys you a moment. A period gives you time to breathe. Choose which marks get a pause, set the delay and give commas or semicolons a shorter beat. Try it with your own script before you hit Record.</p>
+<div class="tabs" role="group" aria-label="Choose an app screenshot"><button data-image="typing-settings" aria-pressed="true">Typing Settings</button><button data-image="try-it" aria-pressed="false">Try it</button><button data-image="shortcuts" aria-pressed="false">Shortcuts</button></div></div>
+<a id="full" href="screenshots/typing-settings.png" target="_blank" rel="noopener"><img loading="lazy" id="shot" src="screenshots/typing-settings.png" alt="Key Cosplay Typing Settings, open full size"></a>
+</section>
+<section class="wrap faq" id="faq"><div class="feedback">
+<h2>Questions?</h2>
+<p>What would make your next demo easier to record? Tell me what you’re trying to do and where you get stuck.</p>
+<a class="request" href="https://github.com/planetoftheweb/key-cosplay/issues/new?title=Feature%20request%3A%20&amp;body=What%20are%20you%20trying%20to%20show%20in%20your%20demo%3F%0A%0A%0AWhat%20would%20you%20like%20Key%20Cosplay%20to%20do%3F%0A%0A">Request a feature on GitHub ↗</a>
+</div><div>
+<details><summary>Does it paste the whole thing?</summary><p>It types a few characters at a time. You can adjust speed, timing variation, word pauses and punctuation pauses. Press Option–Command–T again to pause or resume. The browser demo uses the app’s default extra pauses of 462 ms after a comma and 600 ms after a period.</p></details>
+<details><summary>What happens to copied line breaks?</summary><p>Key Cosplay converts Windows and classic Mac line endings into a single line break each. The cat and dog demo uses both. Browser editors can change spacing, and Key Cosplay skips a final line break in browsers. If a line break looks unsafe to type, the app stops before starting.</p></details>
+<details><summary>Does it press Send?</summary><p>Key Cosplay never presses Return, Tab or Send. You review the draft and send it yourself. Some sites act on text as it changes, so test with a harmless sample first.</p></details>
+<details><summary>Where can I use it?</summary><p>Start in a plain text document in TextEdit. Key Cosplay also supports many Chromium and Electron fields, where whitespace can change. It stops when it can’t verify the field or caret.</p></details>
+<details><summary>Why does it need Accessibility?</summary><p>For external typing it checks the focused app, window, field, full field text and selection. Grant access only to a copy you trust. You can rehearse inside Try it without this permission.</p></details>
+<details><summary>What happens to my clipboard?</summary><p>The app reads your clipboard when you start a run. It keeps no clipboard history and sends no analytics. Try it keeps your draft in memory until you quit. Other apps may save drafts, so keep passwords and private data out of demos.</p></details>
+</div></section>
+<section id="download"><div class="wrap"><img width="88" height="88" src="jade.png" alt=""><h2>Ready for a take?</h2>
+<p>Key Cosplay 0.1.2 · Apple silicon · macOS 13 or later</p>
+<p class="notice">This early build is locally signed and hasn’t been notarized by Apple. macOS may block it. Only open a copy you trust.</p>
+<a class="primary" href="https://github.com/planetoftheweb/key-cosplay/releases/download/v0.1.2/Key-Cosplay-0.1.2-macOS-arm64.zip"><svg><use href="#down"/></svg> Download free ZIP</a>
+<p class="setup">There’s no installer. Open the ZIP, drag <strong>Key Cosplay</strong> to Applications and launch it. Click the helmet in your menu bar and choose <strong>Try it</strong>.</p>
+<p class="setup">To type in other apps, enable Key Cosplay in System Settings → Privacy &amp; Security → Accessibility.</p>
+</div></section>
+<footer class="wrap"><span>Key Cosplay · Made by <a href="https://github.com/planetoftheweb">Ray Villalobos</a></span><a href="https://github.com/planetoftheweb/key-cosplay">Key Cosplay on GitHub ↗</a><a href="https://github.com/sponsors/planetoftheweb?frequency=one-time">♡ Leave a tip on GitHub</a></footer>
+</body></html>
