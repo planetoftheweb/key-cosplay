@@ -2,6 +2,8 @@
 
 # Key Cosplay
 
+[Try the interactive demo](https://raybo.org/key-cosplay/) · [Request a feature](https://github.com/planetoftheweb/key-cosplay/issues/new?title=Feature%20request%3A%20)
+
 Recording a coding demo? Copy your script, click where it should go and press **⌥⌘T**. Key Cosplay types a few characters at a time. Press the same shortcut to pause while you explain a line, then press it again to keep going.
 
 **[Download Key Cosplay 0.1.2](https://github.com/planetoftheweb/key-cosplay/releases/download/v0.1.2/Key-Cosplay-0.1.2-macOS-arm64.zip)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.2)
