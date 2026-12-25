@@ -9,6 +9,7 @@ enum SettingsTool { case shortcuts, rehearsal }
 final class SettingsToolPanel: NSPanel {
     private let model: SettingsModel
     private let preview: Rehearsal?
+    var isRehearsal: Bool { preview != nil }
     var onClose: (() -> Void)?
     override var canBecomeKey: Bool { true }
 

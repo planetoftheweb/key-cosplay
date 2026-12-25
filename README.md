@@ -1,6 +1,17 @@
+<img src="Resources/Jade.png" width="128" alt="Jade, the Key Cosplay samurai with a keyboard mask">
+
 # Key Cosplay
 
-Copy your demo text, click where it should go and press **⌥⌘T**. Key Cosplay types in small groups. For example, you’ll see “Ch” and then “Chat.” When the menu bar says **Done**, review the draft. **You decide when to send it.**
+Recording a coding demo? Copy your script, click where it should go and press **⌥⌘T**. Key Cosplay types a few characters at a time. Press the same shortcut to pause while you explain a line, then press it again to keep going.
+
+**[Download Key Cosplay 0.1.0](https://github.com/planetoftheweb/key-cosplay/releases/download/v0.1.0/Key-Cosplay-0.1.0-macOS-arm64.zip)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.0)
+
+<p>
+  <img src="docs/screenshots/typing-settings.png" width="35%" alt="Typing Settings with the five default timing values pinned in green">
+  <img src="docs/screenshots/try-it.png" width="62%" alt="Try it in light mode with a local coding demo paused at the first sentence in Presenter mode">
+</p>
+
+Start in **Try it…** in the helmet menu. Choose **Use sample**, turn on **Presenter mode** and click **Play**. After the first sentence, click **Next Sentence** when you’re ready. You can try this without granting Accessibility access.
 
 **Key Cosplay never presses Return, Option-Return, Tab or a send shortcut.** Native apps get text through Accessibility. Chromium browsers and Electron apps get it as keyboard text events that name no key. Rewind there uses one Backspace on the take it just selected and checked. You handle Send.
 
@@ -8,17 +19,21 @@ Use harmless demo text. Key Cosplay reads the whole destination field to check w
 
 ## Set it up
 
-1. On macOS 13 or later, run `make build` with Apple's Command Line Tools installed. No package downloads are needed.
-2. Open `build/Key Cosplay.app` and look for the samurai helmet in the menu bar. There's no Dock window. Run only one copy.
-3. **Enable Accessibility yourself** in System Settings → Privacy & Security → Accessibility. Use **+** to add the copy you're running. Quit and reopen it if needed. The app doesn't grant permissions or require Input Monitoring.
+1. Download the ZIP above and expand it. Quit older copies, move **Key Cosplay.app** to Applications and open it. Look for the samurai helmet in the menu bar. There’s no Dock window.
+2. For typing in other apps, open **System Settings → Privacy & Security → Accessibility**. Use **+** to add the copy in Applications and enable it. Key Cosplay doesn’t require Input Monitoring.
+3. Open **Status** in the helmet menu and check for **Accessibility granted**. If it still says **Accessibility not granted** after an update, quit Key Cosplay, remove its old entry, add the current copy and reopen it. Leave other apps’ permissions alone.
 
-The build targets your Mac's processor. It's signed locally without a Developer ID or notarization. This signature doesn't identify a publisher. Only grant access to a build you trust. Moving or rebuilding it may require reselecting the app in Accessibility.
+The download is locally signed without a Developer ID or Apple notarization. macOS may block it. Only grant access to a build you trust. The [release](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.0) includes `SHA256SUMS.txt`. To check the ZIP, put both files in the same folder and run `shasum -a 256 -c SHA256SUMS.txt` there.
 
-If you already have Key Cosplay installed, run `Scripts/build --preview` to create a separately named copy in `~/Key Cosplay Builds/`. Each preview has a build tag, its own bundle ID and separate preferences. Quit the other copy first. Add the exact preview name in Accessibility, leaving the original entry alone. Open the Key Cosplay menu and check for **Accessibility granted** before rehearsing. The menu checks the running copy without prompting or reading a field.
+### Build from source
+
+With Apple’s Command Line Tools installed, run `make build` on macOS 13 or later. This builds `build/Key Cosplay.app` and a ZIP for your Mac’s processor without downloading packages. Run only one copy at a time.
+
+If you already have Key Cosplay installed, run `Scripts/build --preview` to create a separately named copy in `~/Key Cosplay Builds/`. Each preview has a build tag, its own bundle ID and separate preferences. Quit the other copy first. Add the exact preview name in Accessibility, leaving the original entry alone. Open **Status** in the Key Cosplay menu and check for **Accessibility granted** before rehearsing. The menu checks the running copy without prompting or reading a field.
 
 ## Controls
 
-Keep the caret in the target. By default, press **Option + Command + T** to type. Press the same keys again to pause, then once more to resume. Every command is also available in the Key Cosplay menu.
+Keep the caret in the target. By default, press **Option + Command + T** to type. Press the same keys again to pause, then once more to resume. The helmet menu shows playback commands as they become available. Choose **Try it…** to rehearse or **Typing Settings…** to change your pace.
 
 | Key | Command | Action |
 | --- | --- | --- |
@@ -28,13 +43,17 @@ Keep the caret in the target. By default, press **Option + Command + T** to type
 | **⌥⇧⌘←** | Rewind Take | Remove the verified part of the current sentence and wait for replay. |
 | **⌥⌘.** | Cancel | End the run and leave the draft as it stands. |
 
-Open **Typing Settings → Shortcuts** between runs. Click any of the five shortcuts and press your combination. A valid shortcut saves immediately. If you see an error, the previous shortcut stays in place. Try another combination or use **Esc** or **Cancel** to stop recording. **Restore** returns that row to its default. Your saved primary Next shortcut also controls Replay. The old alternate is ignored. Saved arrows keep their modifiers. Choose **Restore** on each arrow row to use the new Shift defaults. The offline rehearsal lists defaults, even if you use custom keys.
+<img src="docs/screenshots/shortcuts.png" width="520" alt="Shortcut editor showing the five factory bindings and individual Restore buttons">
+
+Open **Typing Settings → Shortcuts** between runs. Click any of the five shortcuts and press your combination. A valid shortcut saves immediately. If you see an error, the previous shortcut stays in place. Try another combination or use **Esc** or **Cancel** to stop recording. **Restore** returns that row to its default. Your saved primary Next shortcut also controls Replay. The old alternate is ignored. Saved arrows keep their modifiers. Choose **Restore** on each arrow row to use the new Shift defaults.
 
 Use Control, Option or Command with a key, optionally adding Shift. F1 through F20 can also work alone. Labels follow physical US key positions. Plain arrows, Return, Enter, Tab, Escape and common editing commands like ⌘V are reserved. macOS or another app may intercept a shortcut before the recorder sees it. If registration fails, your old binding stays in place.
 
 Each shortcut registers independently. A global binding can override an app’s menu command. Check for competing macros before using a typing shortcut. If a shortcut is in use, use its menu command. For example, if Cancel is unavailable on the keyboard, choose **Cancel** from the menu.
 
-If nothing happens, open the Key Cosplay menu. **Accessibility granted** and **⌥⌘T registered** are separate checks. The **received** count goes up once per distinct global Type press since launch or the last shortcut change, even if a field check stops the run. A held key can't start a second run. Menu clicks don't count. If the count stays unchanged, confirm the draft is unchanged and the app is idle, focus the intended field and choose **Type Clipboard** from the menu.
+If a field check stops typing, a warning triangle replaces the samurai for six seconds. Open the menu to read the reason, even after the samurai returns. Check the draft and caret before starting again.
+
+If nothing happens, open **Status** in the Key Cosplay menu. **Accessibility granted** and **⌥⌘T registered** are separate checks. The **received** count goes up once per distinct global Type press since launch or the last shortcut change, even if a field check stops the run. A held key can't start a second run. Menu clicks don't count. If the count stays unchanged, confirm the draft is unchanged and the app is idle, focus the intended field and choose **Type Clipboard** from the menu.
 
 ### Presenter Mode and retakes
 
@@ -48,7 +67,7 @@ Punctuation guides sentence breaks. Unusual abbreviations and code can fool the 
 
 ## Typing Settings
 
-Open **Typing Settings…** from the menu bar. Click **Try it** and paste or type your own text, or pick **Use sample**. Click **Play** to see it appear in the preview. Adjust the sliders or drag a timing number while the preview plays. Drag right or up to increase it, left or down to decrease it. These changes also apply to your next run. Editing the text stops playback. Close and reopen the window to keep working on the same draft. It stays in memory until you quit. Stop and replay as often as you like. The preview uses the current timing without another app’s processing time. It never types into a field outside the preview.
+Choose **Try it…** from the menu bar or click **Try it** in Typing Settings. Paste or type your own text, or pick **Use sample**. Click **Play** to see it appear in the preview. Adjust the sliders or drag a timing number while the preview plays. Drag right or up to increase it, left or down to decrease it. These changes also apply to your next run. Editing the text stops playback. Close and reopen the window to keep working on the same draft. It stays in memory until you quit. Stop and replay as often as you like. The preview uses the current timing without another app’s processing time. It never types into a field outside the preview.
 
 Turn on **Presenter mode** in **Try it** to wait at each sentence break. Click **Next Sentence** to continue. **Rewind** removes the current take and waits for **Replay Take**. The last sentence finishes automatically. Turning Presenter off during a sentence wait continues playback. A manual pause or retake still waits for you. This setting also applies to your next external run.
 
@@ -82,7 +101,7 @@ Edit **Pause after** in **Try it** to choose up to 32 distinct punctuation marks
 
 Verification counts toward each group’s delay. Key Cosplay leaves at least 10 ms after verification through Speed 180. At higher settings that minimum shrinks to 2 ms at Speed 900 and stays there through 1,800. It never skips verification to catch up. Browser checks still start after 20 ms, so an editor can limit the actual speed. The 200 ms startup delay matters more on a short clip.
 
-Settings and the offline rehearsal follow the Mac's light or dark appearance. They share the app's [Jade 09b artwork](Resources/Jade.png). Hubot Sans, Mona Sans and Source Code Pro load from the app without system-wide installation. See [font licenses](Resources/Fonts/).
+Typing Settings and Try it follow the Mac's light or dark appearance. Typing Settings features the app's [Jade 09b artwork](Resources/Jade.png). Hubot Sans, Mona Sans and Source Code Pro load from the app without system-wide installation. See [font licenses](Resources/Fonts/).
 
 ## Rehearse without sending
 
@@ -97,10 +116,9 @@ Copy all of [Demo.swift](Tests/Fixtures/Demo.swift) as plain text.
 
 ### Browser and chatbot
 
-1. Choose **Open Offline Rehearsal…** or open [chat.html](Tests/Fixtures/chat.html). Start in **Text area**. Check **Visible whitespace**. **Would send** and **Tab keys** should stay at zero.
-2. **In Brave**, focus an empty field and choose **Type Clipboard** once. Key Cosplay requests Brave’s accessibility tree when Brave comes to the front. Only your command captures a field. If Brave still can’t identify the field, the command stops with an error. Moving the caret later won’t start typing.
-3. Click **Reset both**, start again and switch to **Contenteditable** mid-run. The second field should stay empty. Try it separately.
-4. In a chatbot, use an empty draft and harmless text. Leave Return, Option-Return and Send untouched. Check the line breaks, then clear the draft manually. Sites may sync drafts. Avoid destinations that act on text changes alone.
+Start with **Try it** to rehearse the timing locally. For a browser check, use a disposable draft and harmless text. Leave Return, Option-Return and Send untouched. Check line breaks and clear the draft manually. Sites may sync drafts. Avoid destinations that act on text changes alone.
+
+In Brave, focus an empty field and choose **Type Clipboard** once. Key Cosplay requests Brave’s accessibility tree when Brave comes to the front. Only your command captures a field. If Brave still can’t identify the field, the command stops with an error. Moving the caret later won’t start typing.
 
 ## Privacy and limits
 
@@ -132,7 +150,9 @@ macOS checks and writes are separate calls. A change after the final read or a s
 
 The app stops if it can't read the text or verify a single caret or selection. It refuses fields marked secure or protected by Accessibility. Custom editors may omit that information. Never use real credentials. Unsupported controls, multiline clips in single-line fields, clips over 256 KiB and fields over 1 MiB before or after the planned edit are refused. Sizes are measured in UTF-8 bytes.
 
-Editors may rewrite whitespace. The browser engine was tested inside a real Chromium 156 process with this rehearsal page, a plain contenteditable and ProseMirror. In Brave, a live run typed “Chat” into the offline contenteditable with zero send or Tab events. Longer clips, Rewind and real chatbots still need live checks. Rehearse in the actual destination with harmless text before recording.
+Editors may rewrite whitespace. The browser engine was tested inside a real Chromium 156 process with the [browser test fixture](Tests/Fixtures/chat.html), a plain contenteditable and ProseMirror. In Brave, a live run typed “Chat” into the offline contenteditable with zero send or Tab events. Longer clips, Rewind and real chatbots still need live checks. Rehearse in the actual destination with harmless text before recording.
+
+See the [changelog](CHANGELOG.md) for release history.
 
 ## Local checks
 
@@ -141,12 +161,12 @@ Editors may rewrite whitespace. The browser engine was tested inside a real Chro
 - `make test` checks sentence breaks, timing, focus, clipboard handling, Brave preparation, pause, cancel and rewind. An AppKit composer counts Return as a send attempt and Tab as navigation. Both insertion methods must preserve text with zero attempts. A regression replaces two letters while keeping the selection unchanged just before typing or rewinding. The replacement must survive and the run must stop.
 - The same suite simulates a late selection or deletion, a communication error after a change, controls and focus loss during pending edits, and an interruption during Brave startup. It also checks that equivalent Unicode spellings with different bytes stop typing and rewind even when the caret stays put.
 - `make test-pasteboard` needs a working macOS pasteboard service. It uses a unique private pasteboard and leaves the general clipboard alone. `make check` runs both suites.
-- After building, use `make test-rehearsal` in a macOS desktop session. It checks both offline fields in five offscreen WebKit windows and saves images in `build/Previews/`. Simulated Return and Option-Return events must be blocked and counted in this fixture. This test says nothing about shortcuts in a live chatbot.
+- Use `make test-rehearsal` in a macOS desktop session. It stages the developer-only browser page under `.build/` and checks both fields in five offscreen WebKit windows and saves images in `build/Previews/`. Simulated Return and Option-Return events must be blocked and counted in this fixture. This test says nothing about shortcuts in a live chatbot.
 
 The tests don't register global shortcuts or type into other apps.
 
 ## Artwork and licenses
 
-[Jade 09b](Resources/Jade.png) is the master for the app icon, settings and rehearsal. To render a separate copy from the [drawing source](Scripts/draw-jade.swift), run `swift Scripts/draw-jade.swift` from the project root. It writes `build/Jade.png`.
+[Jade 09b](Resources/Jade.png) is the master for the app icon and Typing Settings. To render a separate copy from the [drawing source](Scripts/draw-jade.swift), run `swift Scripts/draw-jade.swift` from the project root. It writes `build/Jade.png`.
 
 Key Cosplay’s original code, documentation and artwork are available under the [MIT license](LICENSE). The bundled fonts retain their [separate licenses and notices](THIRD_PARTY_NOTICES.md).

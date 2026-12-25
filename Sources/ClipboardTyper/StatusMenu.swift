@@ -53,6 +53,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var tool: SettingsToolPanel?
     var toolOpen: Bool { tool != nil }
     private lazy var panel = TimingPanel(model: settings)
+    private let tryItem = NSMenuItem(title: "Try it…", action: #selector(openTryIt), keyEquivalent: "")
     private let settingsItem = NSMenuItem(title: "Typing Settings…", action: nil, keyEquivalent: ",")
     var timing: TimingSettings { settings.timing }
     var presenter: Bool { settings.presenter }
@@ -74,11 +75,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.button?.imagePosition = .imageLeading
         item.button?.setAccessibilityLabel(AppIdentity.displayName)
         menu.addItem(header())
-        accessStatus.isEnabled = false
-        menu.addItem(accessStatus)
-        startStatus.isEnabled = false
-        menu.addItem(startStatus)
-        menu.addItem(.separator())
         addCommand(.start, "Type Clipboard", "play.fill")
         addCommand(.pause, "Pause", "pause.fill")
         addCommand(.next, "Next Sentence", "arrow.right.circle.fill")
@@ -89,14 +85,22 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         presenterItem.action = #selector(togglePresenter)
         presenterItem.state = presenter ? .on : .off
         presenterItem.toolTip = "Wait after each sentence until you press " + settings.nextKey
-        menu.addItem(presenterItem)
+        tryItem.target = self
+        tryItem.image = NSImage(systemSymbolName: "play.rectangle", accessibilityDescription: nil)
+        menu.addItem(tryItem)
         settingsItem.target = self
         settingsItem.action = #selector(openSettings)
         settingsItem.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
         menu.addItem(settingsItem)
+        menu.addItem(presenterItem)
+        let status = NSMenu(title: "Status")
+        status.autoenablesItems = false
+        for row in [accessStatus, startStatus] {
+            row.isEnabled = false
+            status.addItem(row)
+        }
+        menu.addItem(withTitle: "Status", action: nil, keyEquivalent: "").submenu = status
         menu.addItem(.separator())
-        let rehearsal = menu.addItem(withTitle: "Open Offline Rehearsal…", action: #selector(openRehearsal), keyEquivalent: "")
-        rehearsal.target = self
         menu.addItem(withTitle: "Quit " + AppIdentity.displayName, action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "q").target = NSApp
         show(.ready)
@@ -134,11 +138,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         warning?.orderOut(nil)
         // Check this process without prompting, reading a field or starting a take.
         accessStatus.title = AXIsProcessTrusted() ? "Accessibility granted" : "Accessibility not granted"
-        if let bindings { startStatus.title = bindings.startStatus }
+        startStatus.title = bindings?.startStatus ?? "Shortcuts unavailable · Use Type Clipboard"
         if toolOpen { startStatus.title = "Close Try it or Shortcuts to resume external typing." }
         presenterItem.state = presenter ? .on : .off
-        settingsItem.title = "Typing Settings…  ·  Speed \(timing.speed)"
+        settingsItem.title = "Typing Settings…"
         if case .ready = lastDisplay { show(.ready) }
+    }
+
+    @objc private func openTryIt() {
+        guard !settings.runActive else { return }
+        if tool?.isRehearsal == false { tool?.close() }
+        openTool(.rehearsal)
     }
 
     @objc private func openSettings() {
@@ -196,12 +206,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         settings.presenter.toggle()
         presenterItem.state = presenter ? .on : .off
         show(.ready)
-    }
-
-    @objc private func openRehearsal() {
-        if let file = Bundle.main.url(forResource: "chat", withExtension: "html") {
-            NSWorkspace.shared.open(file)
-        }
     }
 
     enum Display: Equatable {
@@ -305,6 +309,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.button?.title = badge.isEmpty ? "" : " " + badge
         item.button?.toolTip = AppIdentity.displayName + "\n" + text
         if settings.runActive != active { settings.runActive = active }
+        tryItem.isEnabled = !active
         presenterItem.isEnabled = !active
         let titles: [TyperAction: String] = [
             .start: "Type Clipboard", .pause: display == .paused ? "Resume" : "Pause",
@@ -314,7 +319,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         for (action, command) in commands {
             command.isEnabled = display.allows(action) && !(action == .start && toolOpen)
             // While running, show both registered toggles on the one Pause / Resume command.
-            command.isHidden = active && action == .start
+            command.isHidden = action == .start ? active : !display.allows(action)
             let labels = ShortcutSlot.allCases.filter {
                 $0.action.routed(runActive: active) == action && bindings?.available($0) == true
             }.compactMap { bindings?.shortcuts[$0].label }
@@ -325,13 +330,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                                          accessibilityDescription: nil)
         if error { displayWarning(text, title: "Key Cosplay stopped") }
         if error || (!active && !badge.isEmpty) {
-            resetTimer = Timer.scheduledTimer(withTimeInterval: error ? 6 : 3, repeats: false) { [weak self] _ in
+            let timer = Timer(timeInterval: error ? 6 : 3, repeats: false) { [weak self] _ in
                 if error {
                     self?.warning?.orderOut(nil)
                     self?.warning = nil
+                    // Keep the stop reason in the menu and tooltip after the badge expires.
+                    self?.item.button?.image = Self.helmet
                     self?.item.button?.title = ""
                 } else { self?.show(.ready) }
             }
+            resetTimer = timer
+            RunLoop.main.add(timer, forMode: error ? .common : .default)
         }
     }
 

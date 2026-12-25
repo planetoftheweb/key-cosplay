@@ -1,4 +1,4 @@
-// Only the packaged, offline fixture. All key events are synthetic DOM events.
+// Developer-only browser fixture. All key events are synthetic DOM events.
 // The offscreen windows have their own appearance and no persistent website data.
 import AppKit
 import WebKit
@@ -12,7 +12,7 @@ import WebKit
     var window: NSWindow!
     var web: WKWebView!
     var index = 0
-    let file = URL(fileURLWithPath: "build/Key Cosplay.app/Contents/Resources/chat.html")
+    let file = URL(fileURLWithPath: ".build/browser-fixture/chat.html")
 
     func start() {
         guard index < jobs.count else { print("PASS Chat rehearsal render suite"); exit(0) }
@@ -105,8 +105,8 @@ import WebKit
         }
     }
 }
-guard FileManager.default.fileExists(atPath: "build/Key Cosplay.app/Contents/Resources/chat.html") else {
-    print("Run make build first.")
+guard FileManager.default.fileExists(atPath: ".build/browser-fixture/chat.html") else {
+    print("Run make test-rehearsal to stage the browser fixture.")
     exit(1)
 }
 try FileManager.default.createDirectory(atPath: "build/Previews", withIntermediateDirectories: true)

@@ -30,6 +30,4 @@ If Key Cosplay enabled the flag, it tries to restore it when Brave loses focus, 
 
 Key Cosplay saves shortcut key codes and modifiers, typing speed, timing variation, word pause, punctuation pause, the pause reduction percentage, both lists of punctuation marks, Presenter Mode and any defaults you pin in local user preferences. The app displays progress and error messages without quoting the draft. Its code doesn’t keep clipboard history, save or log draft text, send analytics or make network requests. It has no account or update service.
 
-**Open Offline Rehearsal** opens a bundled local file in your browser. The page displays the text and its whitespace in the tab. It has no submission route, remote assets or storage calls. **Reset both** clears the page’s fields, previews and counters. The browser may retain history or restore tab contents, and extensions may have access.
-
 The app inserts literal text. It doesn’t press Return, Option-Return or Tab. In browsers and Electron apps, it posts keyboard text events to the verified process, and Rewind posts one Backspace. The destination, browser extensions, macOS services, diagnostic tools and screen recorders have their own behavior. Use harmless text and avoid destinations that act on input changes alone.

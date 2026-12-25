@@ -1,0 +1,13 @@
+# Key Cosplay releases
+
+## [0.1.0](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.0)
+
+First GitHub release for Apple silicon Macs running macOS 13 or later.
+
+- Start, pause and resume the same clipboard run with **⌥⌘T**. Presenter mode lets you stop between sentences, rewind a take and replay it.
+- Open **Try it…** directly from the helmet menu to rehearse locally. It replaces the separate browser rehearsal page. Your draft stays in memory until you quit.
+- Open **Typing Settings…** to pin your pace, variation and pauses independently. A fresh setup uses Speed 255, ±7% variation, no word pause and a 600 ms punctuation pause. Commas and semicolons get 462 ms. You can change both lists of marks.
+- Find Accessibility and shortcut registration under **Status**. Playback commands appear when you can use them. After a stop, the samurai returns in six seconds and the menu keeps the reason.
+- Saved shortcuts carry forward. New setups use **⌥⇧⌘→** for Next or Replay and **⌥⇧⌘←** for Rewind. The old alternate Next binding is ignored.
+
+The app checks focus and the caret before typing. Some editors, including Sublime Text in our tests, don’t expose enough information. Use harmless demo text and inspect the draft before sending. Read the [privacy notes](PRIVACY.md) before enabling Accessibility.

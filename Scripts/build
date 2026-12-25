@@ -22,8 +22,6 @@ cp -X Resources/Fonts/{HubotSans-Variable.woff2,MonaSans-Variable.ttf,SourceCode
     Resources/Fonts/{HubotSans,MonaSans,SourceCodePro}-OFL.txt "$resources/Fonts/"
 cp -X Resources/Info.plist "$app/Contents/"
 cp -X Resources/Jade.png LICENSE PRIVACY.md THIRD_PARTY_NOTICES.md "$resources/"
-# The same offline fixture works from the source tree and beside the bundled assets.
-sed 's|\.\./\.\./Resources/||g' Tests/Fixtures/chat.html > "$resources/chat.html"
 if [[ ${1:-} == --preview ]]; then
     # Give this ad hoc build its own Accessibility entry before signing.
     tag="$(shasum -a 256 "$app/Contents/MacOS/KeyCosplay" | cut -c1-8)"
