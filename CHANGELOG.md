@@ -1,5 +1,10 @@
 # Key Cosplay releases
 
+## [0.1.2](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.2)
+
+- Added **Launch at Login** below Presenter mode in Typing Settings. It follows your macOS login preference and opens Login Items when approval is needed.
+- Installing the update leaves automatic launch up to you. Check **Status** in the helmet menu after updating to verify Accessibility access.
+
 ## [0.1.1](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.1)
 
 - Fixed the scrambled 16×16 and 32×32 app icons in macOS Accessibility and other small icon views. The menu bar keeps its monochrome samurai.

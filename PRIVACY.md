@@ -20,6 +20,8 @@ The app releases its session when you finish, cancel or stop. A pause keeps the 
 
 You control **Accessibility** in System Settings → Privacy & Security. That permission is broad enough to inspect and change other apps’ interfaces. Only grant it to a copy you trust. Key Cosplay checks the existing permission. You can revoke it in the same pane.
 
+The optional **Launch at Login** checkbox asks macOS to open Key Cosplay when you sign in. macOS manages this preference independently of Accessibility. If the main login service is unavailable, Key Cosplay checks the paths in your Open at Login list for its own app and changes only that entry when you click the checkbox. It does not save those paths. Signing in does not read the clipboard or start a typing run.
+
 The app registers specific global shortcuts and observes app deactivation, space changes, sleep and session interruptions. The shortcut editor captures a combination only while you’re recording in that window. It doesn’t monitor ordinary keystrokes in other apps or request Input Monitoring. It refuses fields that Accessibility reports as secure or protected. A custom field may omit that information. Don’t use passwords, access keys or confidential drafts.
 
 While Brave is in front, Key Cosplay can ask it to expose its web accessibility tree, including before you choose Type Clipboard. This temporary request affects the whole browser process. It can stay active between runs. Preparation checks only the browser’s accessibility flag. It doesn’t inspect fields, read the clipboard or queue typing.

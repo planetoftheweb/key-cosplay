@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ServiceManagement
 
 /// Missing timing pins use factory defaults. Fresh profiles start with Presenter pinned off.
 struct PinnedDefaults {
@@ -243,6 +244,7 @@ struct PresenterDefaultPin: View {
 
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
+    @State private var login = LoginItem()
     let artwork: NSImage
     var type: InterfaceType = .bundled
     @Environment(\.colorScheme) private var scheme
@@ -251,7 +253,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             hero
-            VStack(spacing: 12) {
+            VStack(spacing: 9) {
                 HStack {
                     Text("Typing rhythm").font(type.display(19))
                     Spacer()
@@ -262,28 +264,11 @@ struct SettingsView: View {
                 }
                 TimingControls(model: model, type: type, compact: false)
                     .padding(.horizontal, 16).background(card)
-                HStack(spacing: 11) {
-                    Button {
-                        if !model.runActive { model.presenter.toggle() }
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "person.wave.2.fill").font(.system(size: 20))
-                                .foregroundColor(palette.jade).frame(width: 26)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Presenter mode").font(type.body(15, weight: 680))
-                                Text(model.runActive ? "Change between runs" : "Next sentence with " + model.nextKey)
-                                    .font(type.body(13)).foregroundColor(palette.muted)
-                            }
-                            Spacer()
-                            Capsule().fill(model.presenter ? palette.jade : palette.track)
-                                .frame(width: 37, height: 22)
-                                .overlay(Circle().fill(palette.dark ? palette.deep : Color.white).frame(width: 18, height: 18)
-                                    .offset(x: model.presenter ? 7.5 : -7.5))
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(model.runActive)
-                        .accessibilityValue(model.presenter ? "On" : "Off")
-                    PresenterDefaultPin(model: model)
-                }.padding(14).background(card)
+                VStack(spacing: 9) {
+                    presenterRow
+                    Divider()
+                    loginRow
+                }.padding(.horizontal, 14).padding(.vertical, 10).background(card)
                 HStack(spacing: 12) {
                     Button { model.openTool?(.rehearsal) } label: {
                         Label("Try it…", systemImage: "play.fill").font(type.body(14, weight: 710))
@@ -300,12 +285,60 @@ struct SettingsView: View {
                     }
                 }.buttonStyle(.plain).disabled(model.runActive).padding(10)
                     .background(RoundedRectangle(cornerRadius: 16).fill(Color(0x18393B)))
-            }.padding(.horizontal, 24).padding(.vertical, 16)
+            }.padding(.horizontal, 24).padding(.vertical, 10)
         }
         .frame(width: 464)
         .foregroundColor(palette.ink)
         .background(palette.base)
         .fixedSize(horizontal: true, vertical: true)
+    }
+
+    private var loginRow: some View {
+        HStack {
+            Toggle("Launch at Login", isOn: Binding(get: { login.enabled }, set: { login.setEnabled($0) }))
+                .toggleStyle(.checkbox).font(type.body(15, weight: 680))
+                .disabled(login.status == .requiresApproval || login.status == .notFound)
+                .help("Open Key Cosplay in the menu bar when you log in to this Mac.")
+            Spacer()
+            if login.needsSettings {
+                Button(login.status == .requiresApproval ? "Approve in Settings…" : "Check Login Items…") {
+                    SMAppService.openSystemSettingsLoginItems()
+                }.font(type.body(13)).help(login.error ?? "Manage Login Items in System Settings.")
+            }
+        }
+        .onAppear { login.refresh() }
+        .onHover { if $0 { login.refresh() } }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in
+            login.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { _ in
+            login.refresh()
+        }
+    }
+
+    private var presenterRow: some View {
+        HStack(spacing: 11) {
+            Button {
+                if !model.runActive { model.presenter.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "person.wave.2.fill").font(.system(size: 20))
+                        .foregroundColor(palette.jade).frame(width: 26)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Presenter mode").font(type.body(15, weight: 680))
+                        Text(model.runActive ? "Change between runs" : "Next sentence with " + model.nextKey)
+                            .font(type.body(13)).foregroundColor(palette.muted)
+                    }
+                    Spacer()
+                    Capsule().fill(model.presenter ? palette.jade : palette.track)
+                        .frame(width: 37, height: 22)
+                        .overlay(Circle().fill(palette.dark ? palette.deep : Color.white).frame(width: 18, height: 18)
+                            .offset(x: model.presenter ? 7.5 : -7.5))
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(model.runActive)
+                .accessibilityValue(model.presenter ? "On" : "Off")
+            PresenterDefaultPin(model: model)
+        }
     }
 
     private var hero: some View {
@@ -333,11 +366,11 @@ struct SettingsView: View {
             HStack {
                 Spacer()
                 Image(nsImage: artwork).resizable().interpolation(.high).scaledToFit()
-                    .frame(width: 128, height: 128)
+                    .frame(width: 116, height: 116)
                     .shadow(color: .black.opacity(0.32), radius: 5, y: 3)
                     .padding(.trailing, 24).accessibilityHidden(true)
             }
-        }.frame(height: 124).clipped()
+        }.frame(height: 112).clipped()
     }
 
     private var card: some View {

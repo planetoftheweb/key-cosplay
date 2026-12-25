@@ -35,6 +35,8 @@ func expect<T>(throws reason: StopReason, file: StaticString = #fileID, line: UI
             ("Same-length edits at the AppKit write boundary", AppKitTests().sameLengthEditBeforeWrite)
         ]
         var tests: [(String, () throws -> Void)] = [
+            ("Launch at Login follows system state", LoginItemTests().registration),
+            ("Launch at Login approval and failure", LoginItemTests().approvalAndErrors),
             ("Missing or ambiguous AX selection", AppKitTests().inaccessibleOrMultipleSelectionsAreRefused),
             ("Sublime window refusal and standard text roles", AppKitTests().focusRoles),
             ("Type toggle, Presenter, Replay and focus", RewindTests().typeToggle),

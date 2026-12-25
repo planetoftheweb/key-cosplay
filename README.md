@@ -4,7 +4,7 @@
 
 Recording a coding demo? Copy your script, click where it should go and press **⌥⌘T**. Key Cosplay types a few characters at a time. Press the same shortcut to pause while you explain a line, then press it again to keep going.
 
-**[Download Key Cosplay 0.1.1](https://github.com/planetoftheweb/key-cosplay/releases/download/v0.1.1/Key-Cosplay-0.1.1-macOS-arm64.zip)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.1)
+**[Download Key Cosplay 0.1.2](https://github.com/planetoftheweb/key-cosplay/releases/download/v0.1.2/Key-Cosplay-0.1.2-macOS-arm64.zip)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.2)
 
 <p>
   <img src="docs/screenshots/typing-settings.png" width="35%" alt="Typing Settings with the five default timing values pinned in green">
@@ -23,7 +23,7 @@ Use harmless demo text. Key Cosplay reads the whole destination field to check w
 2. For typing in other apps, open **System Settings → Privacy & Security → Accessibility**. Use **+** to add the copy in Applications and enable it. Key Cosplay doesn’t require Input Monitoring.
 3. Open **Status** in the helmet menu and check for **Accessibility granted**. If it still says **Accessibility not granted** after an update, quit Key Cosplay, remove its old entry, add the current copy and reopen it. Leave other apps’ permissions alone.
 
-The download is locally signed without a Developer ID or Apple notarization. macOS may block it. Only grant access to a build you trust. The [release](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.1) includes `SHA256SUMS.txt`. To check the ZIP, put both files in the same folder and run `shasum -a 256 -c SHA256SUMS.txt` there.
+The download is locally signed without a Developer ID or Apple notarization. macOS may block it. Only grant access to a build you trust. The [release](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.2) includes `SHA256SUMS.txt`. To check the ZIP, put both files in the same folder and run `shasum -a 256 -c SHA256SUMS.txt` there.
 
 ### Build from source
 
@@ -66,6 +66,10 @@ Start with a single caret. Rewind stops if the take replaced a selection, has no
 Punctuation guides sentence breaks. Unusual abbreviations and code can fool the detector. A blank line alone won't pause a take. Tags such as `[[pause]]` are ordinary text in this version.
 
 ## Typing Settings
+
+Check **Launch at Login** below **Presenter mode** to open Key Cosplay in the menu bar when you sign in to your Mac. Clear the checkbox to stop automatic launches. Key Cosplay stays open for the current session. Signing in never starts a typing run.
+
+If you see **Approve in Settings…**, click it and enable Key Cosplay in **System Settings → General → Login Items & Extensions**. The checkbox follows macOS. **Reset timing** leaves this choice alone.
 
 Choose **Try it…** from the menu bar or click **Try it** in Typing Settings. Paste or type your own text, or pick **Use sample**. Click **Play** to see it appear in the preview. Adjust the sliders or drag a timing number while the preview plays. Drag right or up to increase it, left or down to decrease it. These changes also apply to your next run. Editing the text stops playback. Close and reopen the window to keep working on the same draft. It stays in memory until you quit. Stop and replay as often as you like. The preview uses the current timing without another app’s processing time. It never types into a field outside the preview.
 

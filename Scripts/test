@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build
 swiftc -swift-version 5 -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/ClipboardTyperSwiftCache" \
+    -import-objc-header Sources/ClipboardTyper/LoginItemBridge.h \
     Sources/TyperCore/*.swift Sources/ClipboardTyper/*.swift \
     Tests/Runner.swift Tests/TyperCoreTests/*.swift -o .build/ClipboardTyperTests
 exec .build/ClipboardTyperTests "$@"
