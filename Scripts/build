@@ -16,7 +16,8 @@ swiftc "${flags[@]}" -target "$(uname -m)-apple-macosx13.0" -O -whole-module-opt
     Sources/TyperCore/*.swift Sources/ClipboardTyper/*.swift Sources/main.swift \
     -o "$app/Contents/MacOS/KeyCosplay"
 swiftc "${flags[@]}" Scripts/icon.swift -o "$stage/PackageIcon"
-"$stage/PackageIcon" Resources/Jade.png "$resources/AppIcon.icns"
+"$stage/PackageIcon" Resources/Jade.png "$stage/AppIcon.icns"
+cp -X "$stage/AppIcon.icns" "$resources/"
 # Only ship the selected faces and their notices, even in a developer checkout.
 cp -X Resources/Fonts/{HubotSans-Variable.woff2,MonaSans-Variable.ttf,SourceCodePro-Medium.ttf} \
     Resources/Fonts/{HubotSans,MonaSans,SourceCodePro}-OFL.txt "$resources/Fonts/"

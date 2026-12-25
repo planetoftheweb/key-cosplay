@@ -4,7 +4,7 @@
 
 Recording a coding demo? Copy your script, click where it should go and press **⌥⌘T**. Key Cosplay types a few characters at a time. Press the same shortcut to pause while you explain a line, then press it again to keep going.
 
-**[Download Key Cosplay 0.1.0](https://github.com/planetoftheweb/key-cosplay/releases/download/v0.1.0/Key-Cosplay-0.1.0-macOS-arm64.zip)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.0)
+**[Download Key Cosplay 0.1.1](https://github.com/planetoftheweb/key-cosplay/releases/download/v0.1.1/Key-Cosplay-0.1.1-macOS-arm64.zip)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.1)
 
 <p>
   <img src="docs/screenshots/typing-settings.png" width="35%" alt="Typing Settings with the five default timing values pinned in green">
@@ -23,7 +23,7 @@ Use harmless demo text. Key Cosplay reads the whole destination field to check w
 2. For typing in other apps, open **System Settings → Privacy & Security → Accessibility**. Use **+** to add the copy in Applications and enable it. Key Cosplay doesn’t require Input Monitoring.
 3. Open **Status** in the helmet menu and check for **Accessibility granted**. If it still says **Accessibility not granted** after an update, quit Key Cosplay, remove its old entry, add the current copy and reopen it. Leave other apps’ permissions alone.
 
-The download is locally signed without a Developer ID or Apple notarization. macOS may block it. Only grant access to a build you trust. The [release](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.0) includes `SHA256SUMS.txt`. To check the ZIP, put both files in the same folder and run `shasum -a 256 -c SHA256SUMS.txt` there.
+The download is locally signed without a Developer ID or Apple notarization. macOS may block it. Only grant access to a build you trust. The [release](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.1) includes `SHA256SUMS.txt`. To check the ZIP, put both files in the same folder and run `shasum -a 256 -c SHA256SUMS.txt` there.
 
 ### Build from source
 
@@ -156,7 +156,7 @@ See the [changelog](CHANGELOG.md) for release history.
 
 ## Local checks
 
-- `make build` signs the app locally and verifies the staged copy strictly before creating `build/Key Cosplay.zip`. A synced folder may add Finder metadata to `build/Key Cosplay.app` that fails strict verification. The ZIP preserves the clean build. `make run` opens the existing build or builds it if absent.
+- `make build` signs the app locally and verifies the staged copy strictly before creating `build/Key Cosplay.zip`. A synced folder may add Finder metadata to `build/Key Cosplay.app` that fails strict verification. The ZIP preserves the clean build. The build also decodes all ten icon sizes and checks their pixels against the Jade artwork. `make run` opens the existing build or builds it if absent.
 - `Scripts/test --synthetic` runs the checks without creating a native composer or accessing a pasteboard. It includes a simulated browser field with late text, drifting carets and placeholders.
 - `make test` checks sentence breaks, timing, focus, clipboard handling, Brave preparation, pause, cancel and rewind. An AppKit composer counts Return as a send attempt and Tab as navigation. Both insertion methods must preserve text with zero attempts. A regression replaces two letters while keeping the selection unchanged just before typing or rewinding. The replacement must survive and the run must stop.
 - The same suite simulates a late selection or deletion, a communication error after a change, controls and focus loss during pending edits, and an interruption during Brave startup. It also checks that equivalent Unicode spellings with different bytes stop typing and rewind even when the caret stays put.

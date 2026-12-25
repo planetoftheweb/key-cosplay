@@ -1,5 +1,11 @@
 # Key Cosplay releases
 
+## [0.1.1](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.1)
+
+- Fixed the scrambled 16×16 and 32×32 app icons in macOS Accessibility and other small icon views. The menu bar keeps its monochrome samurai.
+- The build now uses Apple’s icon packager and verifies all ten sizes after decoding.
+- After updating, check **Status** in the helmet menu. If macOS shows the switch enabled but the app reports **Accessibility not granted**, remove the old entry and add the current app again.
+
 ## [0.1.0](https://github.com/planetoftheweb/key-cosplay/releases/tag/v0.1.0)
 
 First GitHub release for Apple silicon Macs running macOS 13 or later.
