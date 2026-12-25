@@ -31,8 +31,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.onOpen = { [weak self] in self?.prepareBrowser() }
         menu.show(.ready)
         do {
-            let keys = try GlobalHotKeys { [weak self] action in self?.handle(action) }
+            let keys = try GlobalHotKeys(shortcuts: menu.settings.shortcuts) { [weak self] slot in
+                guard let self, !self.menu.intercept(slot) else { return }
+                self.handle(slot.action)
+            }
             hotKeys = keys
+            menu.settings.registerShortcut = { [weak self] slot, shortcut in
+                guard let self, let keys = self.hotKeys, self.session == nil, !self.starting else {
+                    return "Finish typing before changing the shortcut."
+                }
+                if let error = keys.change(slot, to: shortcut) { return error }
+                self.menu.configureShortcuts(keys.bindings)
+                return nil
+            }
             menu.configureShortcuts(keys.bindings)
         } catch {
             menu.configureShortcuts(nil, error: error.localizedDescription)
@@ -77,9 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if notification.name == NSWorkspace.activeSpaceDidChangeNotification { prepareBrowser() }
     }
 
-    private func handle(_ action: TyperAction) {
+    private func handle(_ requested: TyperAction) {
+        let action = requested.routed(runActive: session != nil)
         if action == .start {
-            guard session == nil, !starting else { return }
+            guard session == nil, !starting, !menu.toolOpen else { return }
             starting = true
             defer { starting = false }
             do {

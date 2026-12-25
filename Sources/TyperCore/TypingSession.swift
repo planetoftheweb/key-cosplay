@@ -129,7 +129,7 @@ enum AppIdentity {
 
 enum StopReason: Error, Equatable, LocalizedError {
     case permission, noText, clipboardChanged, unsupportedControl, tooLarge
-    case noFocusedField, noFocusedWindow
+    case noFocusedField, noFocusedWindow, sublimeWindow
     case focus, selection, missingCaret, conflictingSelection, fieldChanged, unreadable, unsupported, secure
     case singleLine, lineBreaks, notWritable, rejected, writeUncertain, unverified, editNotObserved, caretUnverified, rewindUnavailable
 
@@ -148,6 +148,7 @@ enum StopReason: Error, Equatable, LocalizedError {
         case .conflictingSelection: return "The field reported conflicting selections. Check the draft and caret before restarting."
         case .fieldChanged: return "The text or caret changed. Check the field before starting again."
         case .unreadable: return "Can’t verify this field. Try a standard text area."
+        case .sublimeWindow: return "Sublime Text reported only a window. Can’t verify the editor or caret. Nothing typed."
         case .unsupported: return "Focus an editable text field or text area first."
         case .secure: return "Typing into password fields is disabled."
         case .singleLine: return "This clip has line breaks. Choose a multiline field."
@@ -432,8 +433,7 @@ final class TypingSession {
                    now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval {
         if pending != nil { return keyboard ? 0.02 : 0.04 }
         if phase != .typing { return 0.20 }
-        return settings.delay(after: position > 0 ? plan.steps[position - 1].text : "",
-                              next: position < plan.steps.count ? plan.steps[position].text : nil,
+        return settings.delay(in: plan.steps, before: position,
                               sample: sample, elapsed: now - (stepStartedAt ?? now))
     }
 }

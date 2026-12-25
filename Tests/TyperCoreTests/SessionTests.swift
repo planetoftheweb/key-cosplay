@@ -370,8 +370,8 @@ struct SessionTests {
     }
 
     func timingIsVariableAndBounded() {
-        func delay(_ wpm: Int, _ character: String = "x", _ variation: Double = 1) -> TimeInterval {
-            TimingSettings(wpm: wpm).delay(after: character, next: nil, sample: (variation - 1) / 0.24)
+        func delay(_ speed: Int, _ character: String = "x", _ variation: Double = 1) -> TimeInterval {
+            TimingSettings(speed: speed, variationPercent: 24).delay(after: character, next: nil, sample: (variation - 1) / 0.24)
         }
         expect(delay(75) == 0.16)
         expect(delay(50) > delay(140))
@@ -380,8 +380,25 @@ struct SessionTests {
         expect(delay(75, "x", 0.76) < delay(75, "x", 1.24))
     }
 
+    func longPunctuationDelay() throws {
+        let timing = TimingSettings(variationPercent: 0, wordPauseMS: 0, punctuationPauseMS: 5000,
+                                    commaReductionPercent: 75)
+        for (mark, pause) in [(",", 1.25), (";", 1.25), ("!", 5.0)] {
+            let field = Field()
+            let session = try field.start("A" + mark + " next")
+            session.tick(at: 0)
+            session.tick(at: 0.1)
+            let gap = session.nextDelay(settings: timing, now: 0.1)
+            let base = session.nextDelay(settings: timing.changing(punctuationPauseMS: 0), now: 0.1)
+            expect(abs(gap - base - pause) < 1e-9)
+            field.focus = FocusIdentity(pid: 7, window: 1, field: 12)
+            session.tick(at: 0.1 + gap)
+            expect(session.phase == .stopped(.focus) && field.state.text == "A" + mark)
+        }
+    }
+
     func verificationTiming() throws {
-        let settings = TimingSettings(wpm: 142, variationPercent: 24, wordPauseMS: 0)
+        let settings = TimingSettings(speed: 142, variationPercent: 24, wordPauseMS: 0)
         let clip = "We can type this short sentence, then take a break."
         for delayed in [false, true] {
             let field = Field(replace: false)
@@ -401,14 +418,14 @@ struct SessionTests {
                 if run.phase.active { clock += run.nextDelay(settings: settings, sample: 0, now: clock) }
             }
             expect(run.phase == .completed && field.edits.count == clip.count && field.state.text == clip)
-            // 50 gaps, including nine spaces and a comma. Only the final
-            // verification extends the total beyond the planned intervals.
-            let planned = (50.0 - 9 * 0.15 + 0.35) * 12 / 142
+            // 50 gaps including nine spaces, a comma and its 462 ms pause.
+            // Only the last verification extends the total beyond the plan.
+            let planned = (50.0 - 9 * 0.15 + 0.35) * 12 / 142 + 0.462
             expect(abs(clock - (0.20 + planned + (delayed ? 0.044 : 0.004))) < 1e-9)
         }
         let run = try Field(replace: false).start("A BC")
         run.tick(at: 0)
-        let pauses = TimingSettings(wpm: 142, wordPauseMS: 250)
+        let pauses = TimingSettings(speed: 142, wordPauseMS: 250)
         expect(run.nextDelay(settings: pauses, sample: 0, now: 1) == 0.26)
         run.tick(at: 1.26) // No accumulated lateness.
         expect(abs(run.nextDelay(settings: settings, sample: 0, now: 1.26) - 0.85 * 12 / 142) < 1e-9)
@@ -421,7 +438,7 @@ struct SessionTests {
     func unevenVisibility() throws {
         let field = Field(replace: false)
         let run = try field.start("ABC")
-        let settings = TimingSettings(wpm: 142)
+        let settings = TimingSettings(speed: 142)
         field.behavior = .ignore
         run.tick(at: 0)
         run.tick(at: 0.040)

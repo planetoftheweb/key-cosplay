@@ -1,6 +1,6 @@
 # Key Cosplay
 
-Copy your demo text, click where it should go and press **⌃⌥⌘V**. Key Cosplay types in small groups. For example, you’ll see “Ch” and then “Chat.” When the menu bar says **Done**, review the draft. **You decide when to send it.**
+Copy your demo text, click where it should go and press **⌥⌘T**. Key Cosplay types in small groups. For example, you’ll see “Ch” and then “Chat.” When the menu bar says **Done**, review the draft. **You decide when to send it.**
 
 **Key Cosplay never presses Return, Option-Return, Tab or a send shortcut.** Native apps get text through Accessibility. Chromium browsers and Electron apps get it as keyboard text events that name no key. Rewind there uses one Backspace on the take it just selected and checked. You handle Send.
 
@@ -9,54 +9,78 @@ Use harmless demo text. Key Cosplay reads the whole destination field to check w
 ## Set it up
 
 1. On macOS 13 or later, run `make build` with Apple's Command Line Tools installed. No package downloads are needed.
-2. Open `build/Key Cosplay.app` and look for the keyboard in the menu bar. There's no Dock window. Run only one copy.
+2. Open `build/Key Cosplay.app` and look for the samurai helmet in the menu bar. There's no Dock window. Run only one copy.
 3. **Enable Accessibility yourself** in System Settings → Privacy & Security → Accessibility. Use **+** to add the copy you're running. Quit and reopen it if needed. The app doesn't grant permissions or require Input Monitoring.
 
 The build targets your Mac's processor. It's signed locally without a Developer ID or notarization. This signature doesn't identify a publisher. Only grant access to a build you trust. Moving or rebuilding it may require reselecting the app in Accessibility.
 
-If you already have Key Cosplay installed, run `Scripts/build --preview` to create a separately named copy in `~/Key Cosplay Builds/`. Each preview has a build tag, its own bundle ID and separate preferences. Quit the other copy first. Add the exact preview name in Accessibility, leaving the original entry alone. Open the keyboard menu and check for **Accessibility granted** before rehearsing. The menu checks the running copy without prompting or reading a field.
+If you already have Key Cosplay installed, run `Scripts/build --preview` to create a separately named copy in `~/Key Cosplay Builds/`. Each preview has a build tag, its own bundle ID and separate preferences. Quit the other copy first. Add the exact preview name in Accessibility, leaving the original entry alone. Open the Key Cosplay menu and check for **Accessibility granted** before rehearsing. The menu checks the running copy without prompting or reading a field.
 
 ## Controls
 
-Keep the caret in the target. Hold **Control + Option + Command** and tap a key, or use the menu.
+Keep the caret in the target. By default, press **Option + Command + T** to type. Press the same keys again to pause, then once more to resume. Every command is also available in the Key Cosplay menu.
 
 | Key | Command | Action |
 | --- | --- | --- |
-| **V** | Type Clipboard | Capture the clipboard and field. Ignored during a run. |
-| **P** | Pause / Resume | Pause typing or resume a manual pause. |
-| **→** or **N** | Next Sentence / Replay Take | Continue from **Next** or **Replay**. Early presses don't carry over. |
-| **←** | Rewind Take | Remove the verified part of the current sentence and wait for replay. |
-| **X** | Cancel | End the run and leave the draft as it stands. |
+| **⌥⌘T** | Type Clipboard | Start, pause or resume the same run. Only Next advances a Presenter wait or Replay. |
+| **⌃⌥⌘P** | Pause / Resume | Pause typing or resume a manual pause. |
+| **⌥⇧⌘→** | Next Sentence / Replay Take | Continue from **Next** or **Replay**. Early presses don't carry over. |
+| **⌥⇧⌘←** | Rewind Take | Remove the verified part of the current sentence and wait for replay. |
+| **⌥⌘.** | Cancel | End the run and leave the draft as it stands. |
 
-Plain arrows still move the caret, which can stop typing. Letter shortcuts use physical US key positions. **⌥⌘T** stays available for Keyboard Maestro.
+Open **Typing Settings → Shortcuts** between runs. Click any of the five shortcuts and press your combination. A valid shortcut saves immediately. If you see an error, the previous shortcut stays in place. Try another combination or use **Esc** or **Cancel** to stop recording. **Restore** returns that row to its default. Your saved primary Next shortcut also controls Replay. The old alternate is ignored. Saved arrows keep their modifiers. Choose **Restore** on each arrow row to use the new Shift defaults. The offline rehearsal lists defaults, even if you use custom keys.
 
-Each shortcut registers independently. If a shortcut is in use, use its menu command. For example, if Cancel is unavailable on the keyboard, choose **Cancel** from the menu.
+Use Control, Option or Command with a key, optionally adding Shift. F1 through F20 can also work alone. Labels follow physical US key positions. Plain arrows, Return, Enter, Tab, Escape and common editing commands like ⌘V are reserved. macOS or another app may intercept a shortcut before the recorder sees it. If registration fails, your old binding stays in place.
 
-If nothing happens, open the keyboard menu. **Accessibility granted** and **⌃⌥⌘V registered** are separate checks. The **received** count goes up once per distinct global Type press since launch, even if a field check stops the run. A held key can't start a second run. Menu clicks don't count. If the count stays unchanged, confirm the draft is unchanged and the app is idle, focus the intended field and choose **Type Clipboard** from the menu.
+Each shortcut registers independently. A global binding can override an app’s menu command. Check for competing macros before using a typing shortcut. If a shortcut is in use, use its menu command. For example, if Cancel is unavailable on the keyboard, choose **Cancel** from the menu.
+
+If nothing happens, open the Key Cosplay menu. **Accessibility granted** and **⌥⌘T registered** are separate checks. The **received** count goes up once per distinct global Type press since launch or the last shortcut change, even if a field check stops the run. A held key can't start a second run. Menu clicks don't count. If the count stays unchanged, confirm the draft is unchanged and the app is idle, focus the intended field and choose **Type Clipboard** from the menu.
 
 ### Presenter Mode and retakes
 
-Turn on **Presenter Mode** between runs. It's off by default. When **Next** appears after a sentence, explain what you just typed. Press **⌃⌥⌘→** when you're ready. The final sentence goes straight to **Done**.
+Turn on **Presenter Mode** between runs. It starts pinned off on a fresh setup. When **Next** appears after a sentence, explain what you just typed. Press **⌥⇧⌘→** when you're ready. The final sentence goes straight to **Done**.
 
-Rewind works while typing, paused or waiting at **Next**. Even with Presenter Mode off, it only removes the current take, including leading whitespace. At **Replay**, press **⌃⌥⌘→** to repeat it. You can't rewind into earlier sentences or after a run ends.
+Rewind works while typing, paused or waiting at **Next**. Even with Presenter Mode off, it only removes the current take, including leading whitespace. At **Replay**, press **⌥⇧⌘→** to repeat it. You can't rewind into earlier sentences or after a run ends.
 
-Start with a single caret. Rewind stops if the take replaced a selection, has no verified text yet, still has a forward edit pending or can't be safely removed. If **Checking** appears, keep the caret in place. Only Cancel is available while Key Cosplay verifies the rewind. Wait for **Replay** before pressing **⌃⌥⌘→**. Early presses don't carry over.
+Start with a single caret. Rewind stops if the take replaced a selection, has no verified text yet, still has a forward edit pending or can't be safely removed. If **Checking** appears, keep the caret in place. Only Cancel is available while Key Cosplay verifies the rewind. Wait for **Replay** before pressing **⌥⇧⌘→**. Early presses don't carry over.
 
 Punctuation guides sentence breaks. Unusual abbreviations and code can fool the detector. A blank line alone won't pause a take. Tags such as `[[pause]]` are ordinary text in this version.
 
 ## Typing Settings
 
-Open **Typing Settings…** from the menu bar. Click **Try it** to preview a built-in sample without reading your clipboard. Adjust timing mid-run without taking focus from your editor. **Reset timing** restores all three defaults.
+Open **Typing Settings…** from the menu bar. Click **Try it** and paste or type your own text, or pick **Use sample**. Click **Play** to see it appear in the preview. Adjust the sliders or drag a timing number while the preview plays. Drag right or up to increase it, left or down to decrease it. These changes also apply to your next run. Editing the text stops playback. Close and reopen the window to keep working on the same draft. It stays in memory until you quit. Stop and replay as often as you like. The preview uses the current timing without another app’s processing time. It never types into a field outside the preview.
 
-| Setting | Range | Default |
+Turn on **Presenter mode** in **Try it** to wait at each sentence break. Click **Next Sentence** to continue. **Rewind** removes the current take and waits for **Replay Take**. The last sentence finishes automatically. Turning Presenter off during a sentence wait continues playback. A manual pause or retake still waits for you. This setting also applies to your next external run.
+
+While **Try it** has focus, the registered shortcuts control the preview. **Type Clipboard** plays your draft, pauses it and resumes it without reading the clipboard. Only **Next / Replay** advances a sentence wait or replays a take. Use the buttons if a shortcut is unavailable.
+
+Close **Try it** or **Shortcuts** to resume external typing. The timing sliders stay available during a run without taking focus from your editor.
+
+The first time you open **Try it** after launch, it loads your saved timing defaults. Any setting you haven’t pinned uses the factory value below. All five timing pins start green. Close and reopen **Try it** during the same session to keep experimenting where you left off.
+
+Adjust any of the five timing controls in either window. Only the pin for that setting turns into a gray outline. Hover over it to see the previous default. Click it once to save the new value. A green pin means the value matches its default. Clicking a green timing pin leaves that default intact.
+
+**Reset to default** in **Try it** and **Reset timing** in **Typing Settings** restore all five timing values. They leave both punctuation lists, text, Presenter mode and shortcuts alone. Presenter mode has a separate pin. Click its green pin to go back to remembering the last on or off setting.
+
+| Setting | Range | Factory default |
 | --- | --- | --- |
-| Typing speed | 25 to 180 WPM | 75 WPM |
-| Timing variation | 0 to ±60% | ±24% |
-| Word pause | 0 to 600 ms in 5 ms steps | 0 ms |
+| Speed | 25 to 1,800 | 255 |
+| Timing variation | 0 to ±100% | ±7% |
+| Word pause | 0 to 5,000 ms | 0 ms |
+| Punctuation pause | 0 to 5,000 ms | 600 ms |
+| Shorter for | 0% to 100% shorter | 23% shorter |
 
-WPM assumes five characters per word. Each group contains up to two characters. A group ends early at a sentence break, before a gap between words or at the end of the clip. At 142 WPM, two ordinary letters get about 169 ms together. With ±24% variation, that ranges from 128 to 210 ms and averages the same 169 ms. Punctuation and line breaks get extra time. Word pause adds time once before each stretch of whitespace.
+**Word pause** moves in 5 ms steps through 600 ms, then 25 ms steps through 1,000 ms and 50 ms steps up to 5 seconds. **Timing variation** changes the base rhythm in 1% steps. At ±100% the base interval can reach twice its usual length. The minimum verification gap still applies, and the extra word and punctuation pauses stay fixed.
 
-Key Cosplay counts verification time toward each group’s delay. It leaves at least 10 ms before the next group and doesn’t carry a missed deadline into later steps. If the editor takes a while to show one group and displays the next right away, they can appear close together. Slow fields can still lower the rate. The 200 ms startup delay matters more on a short clip.
+**Punctuation pause** adds a little time before the next word. By default, periods, exclamation marks and question marks at sentence breaks get 600 ms. Commas and semicolons get 462 ms. The slider moves in 10 ms steps through 1,000 ms, then in 50 ms steps through 5,000 ms. The pause adds to Word pause. A cluster like “Really?!” gets one extra pause, even with a closing quote. In Presenter mode the sentence wait takes its place.
+
+In **Try it**, type the marks that should get a reduced pause in **Shorter for**. It starts with a comma and a semicolon. Only marks also in **Pause after** trigger a pause. Clear **Shorter for** to give every active mark the full pause. Each circular arrow restores just the list beside it. Drag the percentage or use its slider. For a 1,000 ms punctuation pause, 25% shorter gives you 750 ms. At 0% the full pause applies. At 100% only the usual typing rhythm and word pause remain. Hover over the slider to see the delay in milliseconds. Pin the percentage separately from the punctuation pause.
+
+Edit **Pause after** in **Try it** to choose up to 32 distinct punctuation marks or symbols. Your list saves immediately. The circular arrow restores the original five marks without changing your timing. Clear the field or set the slider to zero to keep just the original rhythm. The extra pause skips punctuation inside words, numbers and URLs. The list doesn’t change where Presenter mode waits.
+
+**Speed** controls the delay between groups of characters. The slider moves in steps of one through 180, then five through 900 and 25 through 1,800. Your previous setting keeps the same pace. For two ordinary letters with variation off, Speed 180 allows about 133 ms, Speed 900 about 27 ms and Speed 1,800 about 13 ms. Punctuation and line breaks get extra time. Word pause adds time once before each stretch of whitespace.
+
+Verification counts toward each group’s delay. Key Cosplay leaves at least 10 ms after verification through Speed 180. At higher settings that minimum shrinks to 2 ms at Speed 900 and stays there through 1,800. It never skips verification to catch up. Browser checks still start after 20 ms, so an editor can limit the actual speed. The 200 ms startup delay matters more on a short clip.
 
 Settings and the offline rehearsal follow the Mac's light or dark appearance. They share the app's [Jade 09b artwork](Resources/Jade.png). Hubot Sans, Mona Sans and Source Code Pro load from the app without system-wide installation. See [font licenses](Resources/Fonts/).
 
@@ -66,9 +90,9 @@ Copy all of [Demo.swift](Tests/Fixtures/Demo.swift) as plain text.
 
 ### TextEdit
 
-1. Open a new plain text document. Enable Presenter Mode and press **⌃⌥⌘V**. Expect **Next** after the first period.
-2. Press **⌃⌥⌘→** for the question, then **⌃⌥⌘←**. Only the question and its leading space should disappear. At **Replay**, press **⌃⌥⌘→** to repeat it. Press again at **Next** for the code. Check the double spaces, blank line, tab, emoji and final newline. A browser run leaves the final newline off.
-3. Turn Presenter Mode off. Put the caret between two words in a new document and start a slow run. Press **⌃⌥⌘←** partway through the first sentence. Both original words should remain intact. Replay with **⌃⌥⌘→**, pause and resume with **⌃⌥⌘P**, then cancel with **⌃⌥⌘X**. The typed prefix should remain.
+1. Open a new plain text document. Enable Presenter Mode and press **⌥⌘T**. Expect **Next** after the first period.
+2. Press **⌥⇧⌘→** for the question, then **⌥⇧⌘←**. Only the question and its leading space should disappear. At **Replay**, press **⌥⇧⌘→** to repeat it. Press again at **Next** for the code. Check the double spaces, blank line, tab, emoji and final newline. A browser run leaves the final newline off.
+3. Turn Presenter Mode off. Put the caret between two words in a new document and start a slow run. Press **⌥⇧⌘←** partway through the first sentence. Both original words should remain intact. Replay with **⌥⇧⌘→**, pause and resume with **⌃⌥⌘P**, then cancel with **⌥⌘.**. The typed prefix should remain.
 4. On separate runs, move the caret, select text or switch apps. Expect **Stopped** and no remaining text at the new location.
 
 ### Browser and chatbot
@@ -80,9 +104,15 @@ Copy all of [Demo.swift](Tests/Fixtures/Demo.swift) as plain text.
 
 ## Privacy and limits
 
-Key Cosplay runs locally and silently. It saves timing and Presenter Mode preferences. It snapshots plain text once per run and never writes to your clipboard. Later copies stay intact. It reads the target's full text in memory for verification. It doesn't log, save or transmit clips or drafts.
+Key Cosplay runs locally and silently. It saves shortcuts, timing and Presenter Mode preferences. It snapshots plain text once per run. Typing and rewind leave your clipboard alone. Later copies stay intact. It reads the target's full text in memory for verification. It doesn't log, save or transmit clips or drafts.
 
 CRLF and CR become LF. Tabs, blank lines, spaces and punctuation stay literal. The first edit can replace a selection. Native fields that only accept whole-value updates must start empty.
+
+### Sublime Text
+
+A blinking caret can still be invisible to Accessibility. In a blank editor, Sublime Text 4215 reported the window as focused, with no text field or selection to check. Key Cosplay stops before reading the clip in that case. You can rehearse in **Try it** or use a standard plain text document in TextEdit.
+
+The Sublime Text plug-in API can edit a buffer, but the last active document can still appear active when Find, the console or the command palette has focus. A test command distinguished those inputs. It couldn't confirm sidebar focus, and the native window handle is only available on Windows. Key Cosplay doesn't fall back to sending keystrokes to the whole app. See [Sublime's API reference](https://www.sublimetext.com/docs/api_reference.html).
 
 ### Chromium browsers and Electron apps
 

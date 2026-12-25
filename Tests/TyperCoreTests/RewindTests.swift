@@ -64,6 +64,41 @@ private final class RewindField: LiteralTarget {
 }
 
 struct RewindTests {
+    func typeToggle() throws {
+        let field = RewindField()
+        expect(TyperAction.start.routed(runActive: false) == .start)
+        let run = try field.start("One. Two.", presenter: true)
+        func press(_ key: ShortcutSlot) {
+            let action = key.action.routed(runActive: run.phase.active)
+            expect(action == .pause)
+            if action == .pause { run.togglePause() }
+        }
+        run.tick()
+        press(.start)
+        run.tick()
+        expect(run.phase == .paused && field.state.text == "O")
+        press(.start)
+        run.tick()
+        expect(run.phase == .typing && field.state.text == "On")
+        press(.pause)
+        expect(run.phase == .paused)
+        press(.start)
+        for _ in 0..<8 { run.tick() }
+        press(.start)
+        run.tick()
+        expect(run.phase == .waiting && field.state.text == "One.")
+        run.rewind()
+        press(.start)
+        run.tick()
+        expect(run.phase == .waiting && run.replayReady && field.state.text.isEmpty)
+        run.nextSentence()
+        press(.start)
+        field.focused = false
+        press(.start)
+        run.tick()
+        expect(run.phase == .stopped(.focus) && field.state.text.isEmpty)
+    }
+
     func partialSentence() throws {
         for paused in [false, true] {
             let field = RewindField("keep:")

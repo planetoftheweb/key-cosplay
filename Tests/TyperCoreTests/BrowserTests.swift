@@ -57,6 +57,41 @@ private final class Page: LiteralTarget {
 }
 
 struct BrowserTests {
+    func fastTyping() throws {
+        try checkFastTyping(speed: 900, firstGap: 24.0 / 900)
+        // Even when the requested cadence is faster, wait for readback and the idle gap.
+        try checkFastTyping(speed: 1800, firstGap: 0.020 + 0.002)
+    }
+
+    private func checkFastTyping(speed: Int, firstGap: TimeInterval) throws {
+        let timing = TimingSettings(speed: speed, variationPercent: 0)
+        let page = Page()
+        let clip = "Fast  text\tZ\n\nNext"
+        let run = try page.start(clip)
+        var now = 0.0
+        for _ in 0..<50 where run.phase.active {
+            run.tick(at: now)
+            let delay = run.nextDelay(settings: timing, sample: 0, now: now)
+            if page.keys.count > run.position { expect(delay == 0.020) }
+            if run.position == 1 && page.keys.count == 1 { expect(abs(now + delay - firstGap) < 1e-10) }
+            now += delay
+        }
+        expect(run.phase == .completed && page.text.utf8.elementsEqual(clip.utf8))
+        expect(page.keys == [.type("Fa"), .type("st"), .type("  "), .type("te"), .type("xt"),
+                             .type("\t"), .type("Z"), .type("\n\nN"), .type("ex"), .type("t")])
+
+        let slow = Page()
+        slow.landing = false
+        let pending = try slow.start("Fast")
+        for _ in 0..<5 {
+            pending.tick(at: now)
+            now += pending.nextDelay(settings: timing, now: now)
+        }
+        slow.focus = FocusIdentity(pid: 8, window: 1, field: 11)
+        pending.tick(at: now)
+        expect(pending.phase == .stopped(.focus) && slow.keys == [.type("Fa")])
+    }
+
     func types() throws {
         let page = Page()
         let run = try page.start("Chat")

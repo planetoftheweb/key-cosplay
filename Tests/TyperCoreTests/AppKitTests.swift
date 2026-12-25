@@ -174,19 +174,72 @@ struct AppKitTests {
         }
     }
 
+    func focusRoles() throws {
+        let sublime = "com.sublimetext.4"
+        expect(throws: .sublimeWindow) { try AccessibilityTarget.textRole(kAXWindowRole, bundleID: sublime) }
+        expect(throws: .unsupported) { try AccessibilityTarget.textRole(kAXWindowRole, bundleID: nil) }
+        expect(throws: .unsupported) { try AccessibilityTarget.textRole(kAXGroupRole, bundleID: sublime) }
+        for role in [kAXTextFieldRole, kAXTextAreaRole] {
+            let accepted = try AccessibilityTarget.textRole(role, bundleID: sublime)
+            expect(accepted == role)
+        }
+    }
+
+    func rehearsalEditing() {
+        _ = NSApplication.shared
+        let model = SettingsModel()
+        model.pinned.wordPause = 0
+        model.presenter = true
+        model.timing = TimingSettings(speed: 425)
+        let first = SettingsToolPanel(kind: .rehearsal, model: model)
+        expect(model.timing == TimingSettings(wordPauseMS: 0) && model.presenter)
+        model.timing = TimingSettings(speed: 305, wordPauseMS: 15)
+        model.rehearsalDraft = "A second take.\nNext line."
+        first.close()
+        let reopened = SettingsToolPanel(kind: .rehearsal, model: model)
+        defer { reopened.close() }
+        expect(model.timing == TimingSettings(speed: 305, wordPauseMS: 15))
+        model.resetTiming()
+        expect(model.timing == TimingSettings(wordPauseMS: 0) && model.presenter)
+        expect(model.rehearsalDraft == "A second take.\nNext line.")
+        // Stand in for the local responder. Never touch the general pasteboard.
+        final class Editor: NSTextView {
+            var pasted = 0
+            override func pasteAsPlainText(_ sender: Any?) { pasted += 1 }
+        }
+        let editor = Editor(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
+        editor.string = model.rehearsalDraft
+        reopened.contentView = editor
+        expect(reopened.makeFirstResponder(editor))
+        func command(_ key: String, _ code: Int) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: 0, windowNumber: reopened.windowNumber, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(code))!
+            expect(reopened.performKeyEquivalent(with: event))
+        }
+        command("a", kVK_ANSI_A)
+        expect(editor.selectedRange().length == editor.string.utf16.count)
+        command("v", kVK_ANSI_V)
+        expect(editor.pasted == 1)
+    }
+
     func startDelivery() {
         // Exercise the Carbon decoder without registering, posting or monitoring any keys.
         let keys = ShortcutBindings()
         var ids: [UInt32: EventHotKeyID] = [:]
-        let v = UInt32(kVK_ANSI_V)
-        keys.register { code, id in
+        let t = UInt32(kVK_ANSI_T)
+        keys.register { code, mask, id in
+            var expectedMask = optionKey | cmdKey
+            if code == UInt32(kVK_ANSI_P) { expectedMask |= controlKey }
+            if code == UInt32(kVK_LeftArrow) || code == UInt32(kVK_RightArrow) { expectedMask |= shiftKey }
+            expect(mask == UInt32(expectedMask))
             ids[code] = id
-            return code == v ? noErr : OSStatus(eventHotKeyExistsErr)
+            return code == t ? noErr : OSStatus(eventHotKeyExistsErr)
         }
-        expect(ids.count == 6 && keys.available(.start) && !keys.available(.cancel))
-        expect(!keys.available(.pause) && !keys.available(.next) && !keys.nextArrowAvailable)
+        expect(ids.count == 5 && keys.available(.start) && !keys.available(.cancel))
+        expect(!keys.available(.pause) && !keys.available(.next))
         expect(keys.startStatus.contains("0 received"))
-        var received: [TyperAction] = []
+        var received: [ShortcutSlot] = []
         func deliver(_ target: ShortcutBindings, _ id: EventHotKeyID, _ kind: Int) -> OSStatus {
             var event: EventRef?
             let result = CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kind), 0, 0, &event)
@@ -197,8 +250,8 @@ struct AppKitTests {
                 EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &value) == noErr)
             return target.receive(event) { received.append($0) }
         }
-        guard let start = ids[v], let pause = ids[UInt32(kVK_ANSI_P)] else { expect(false); return }
-        let foreign = EventHotKeyID(signature: 0, id: v)
+        guard let start = ids[t], let pause = ids[UInt32(kVK_ANSI_P)] else { expect(false); return }
+        let foreign = EventHotKeyID(signature: 0, id: start.id)
         for id in [foreign, pause] {
             expect(deliver(keys, id, kEventHotKeyPressed) == OSStatus(eventNotHandledErr))
         }
@@ -212,19 +265,69 @@ struct AppKitTests {
         expect(received == [.start, .start] && keys.startPresses == 2)
 
         let blocked = ShortcutBindings()
-        blocked.register { code, _ in code == v ? OSStatus(eventHotKeyExistsErr) : noErr }
-        expect(!blocked.available(.start) && blocked.available(.cancel) && blocked.nextArrowAvailable)
+        blocked.register { code, _, _ in code == t ? OSStatus(eventHotKeyExistsErr) : noErr }
+        expect(!blocked.available(.start) && blocked.available(.cancel) && blocked.available(.next))
         expect(blocked.startStatus.contains("in use") && blocked.startStatus.contains("Type Clipboard"))
         expect(deliver(blocked, start, kEventHotKeyPressed) == OSStatus(eventNotHandledErr))
         expect(received.count == 2 && blocked.startPresses == 0)
+
+        let alternate = Shortcut(code: UInt32(kVK_ANSI_V), flags: [.control, .option, .command])!
+        let conflict = keys.change(.start, to: alternate, attempt: { _, _, _ in OSStatus(eventHotKeyExistsErr) },
+                                        remove: { _ in expect(false); return false })
+        expect(conflict != nil && keys.shortcuts[.start] == ShortcutSlot.start.standard && keys.available(.start))
+        var replacement = EventHotKeyID()
+        let error = keys.change(.start, to: alternate, attempt: { code, mask, id in
+            expect(code == UInt32(kVK_ANSI_V) && mask == UInt32(controlKey | optionKey | cmdKey))
+            replacement = id
+            return noErr
+        }, remove: { $0 == start.id })
+        expect(error == nil && keys.shortcuts[.start] == alternate && keys.startPresses == 0)
+        expect(deliver(keys, start, kEventHotKeyPressed) == OSStatus(eventNotHandledErr))
+        expect(deliver(keys, replacement, kEventHotKeyPressed) == noErr)
+        expect(received.count == 3 && keys.startPresses == 1 && keys.startStatus.contains("Release V"))
+        expect(deliver(keys, replacement, kEventHotKeyReleased) == noErr)
+
+        let controls = ShortcutBindings()
+        controls.register { code, _, id in ids[code] = id; return noErr }
+        received.removeAll()
+        for (index, slot) in ShortcutSlot.allCases.enumerated() {
+            let code = UInt32(kVK_ANSI_1 + index)
+            let choice = Shortcut(code: code, flags: [.control, .shift])!
+            let old = ids[slot.standard.code]!
+            let result = controls.change(slot, to: choice, attempt: { key, mask, id in
+                expect(key == code && mask == UInt32(controlKey | shiftKey))
+                ids[key] = id
+                return noErr
+            }, remove: { $0 == old.id })
+            expect(result == nil)
+            expect(deliver(controls, old, kEventHotKeyPressed) == OSStatus(eventNotHandledErr))
+            expect(deliver(controls, ids[code]!, kEventHotKeyPressed) == noErr)
+            expect(deliver(controls, ids[code]!, kEventHotKeyReleased) == noErr)
+        }
+        expect(received == ShortcutSlot.allCases)
+        expect(received.map(\.action) == [.start, .pause, .next, .rewind, .cancel])
+        expect(controls.preferred(.next) == controls.shortcuts[.next])
+        let before = controls.shortcuts
+        var removed: [UInt32] = []
+        let rollback = controls.change(.rewind, to: ShortcutSlot.rewind.standard,
+            attempt: { _, _, _ in noErr }, remove: { removed.append($0); return removed.count > 1 })
+        expect(rollback != nil && removed.count == 2 && controls.shortcuts == before)
     }
 
     func shortcutsAreDistinct() {
-        let keys = TyperAction.allCases.map(\.shortcut)
-        expect(keys == ["⌃⌥⌘V", "⌃⌥⌘P", "⌃⌥⌘N", "⌃⌥⌘X", "⌃⌥⌘←"])
-        expect(TyperAction.nextArrowShortcut == "⌃⌥⌘→")
-        expect(Set(keys + [TyperAction.nextArrowShortcut]).count == keys.count + 1)
-        expect(!keys.contains("⌥⌘T"))
+        let keys = ShortcutSlot.allCases.map { $0.standard.label }
+        expect(keys == ["⌥⌘T", "⌃⌥⌘P", "⌥⇧⌘→", "⌥⇧⌘←", "⌥⌘."])
+        expect(Set(keys).count == 5)
+        for code in [kVK_Return, kVK_Tab, kVK_Escape, kVK_ANSI_KeypadEnter] {
+            expect(Shortcut(code: UInt32(code), flags: [.command, .option]) == nil)
+        }
+        expect(Shortcut(code: UInt32(kVK_ANSI_V), flags: .command) == nil)
+        expect(Shortcut(code: UInt32(kVK_ANSI_F), flags: .shift) == nil)
+        expect(Shortcut(code: UInt32(kVK_LeftArrow), flags: .function) == nil)
+        expect(Shortcut(code: UInt32(kVK_F12), flags: .function)?.label == "F12")
+        expect(Shortcut(code: UInt32(kVK_ANSI_Slash), flags: [.control, .shift])?.label == "⌃⇧/")
+        expect(Shortcut(code: UInt32(kVK_RightArrow), flags: [.option, .function])?.label == "⌥→")
+        expect(StatusMenu.helmet.isTemplate && StatusMenu.helmet.size == NSSize(width: 20, height: 18))
     }
 
     func clipboardSnapshotAndRaces() throws {

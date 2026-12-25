@@ -46,8 +46,8 @@ final class AccessibilityTarget: LiteralTarget {
         guard pid == original.pid else { throw StopReason.focus }
         let field = original.field
         AXUIElementSetMessagingTimeout(field, 0.3)
-        guard let role = try field.attribute(kAXRoleAttribute) as? String,
-              role == kAXTextAreaRole || role == kAXTextFieldRole else { throw StopReason.unsupported }
+        let role = try Self.textRole(field.attribute(kAXRoleAttribute) as? String,
+                                     bundleID: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier)
         try field.checkProtection()
         let multiline = try field.attribute("AXMultiline") as? Bool
         // Every Chromium node has this attribute, so other Chromium browsers
@@ -59,6 +59,18 @@ final class AccessibilityTarget: LiteralTarget {
             setValue: field.writable(kAXValueAttribute),
             keyboard: chromium
         )
+    }
+
+    static func textRole(_ role: String?, bundleID: String?) throws -> String {
+        // Sublime Text 4215 reports the window itself for a focused editor.
+        // A window can't identify the buffer, selection or a protected field.
+        if role == kAXWindowRole && bundleID == "com.sublimetext.4" {
+            throw StopReason.sublimeWindow
+        }
+        guard let role, role == kAXTextAreaRole || role == kAXTextFieldRole else {
+            throw StopReason.unsupported
+        }
+        return role
     }
 
     private static func focus(in app: AXUIElement, front: () -> pid_t?) throws -> FocusIdentity<AXUIElement> {

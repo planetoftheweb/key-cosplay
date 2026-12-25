@@ -3,12 +3,55 @@ import ApplicationServices
 
 /// Native status menu. The only overlay is a click-through explanation on failure.
 final class StatusMenu: NSObject, NSMenuDelegate {
+    // Jade's helmet, crest, visor and keyboard grille. Knock the details
+    // out of a solid silhouette so macOS can tint it on either menu bar.
+    static let helmet: NSImage = {
+        let image = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { _ in
+            guard let c = NSGraphicsContext.current?.cgContext else { return false }
+            c.beginTransparencyLayer(auxiliaryInfo: nil)
+            c.setFillColor(NSColor.black.cgColor)
+            c.move(to: CGPoint(x: 2, y: 10))
+            c.addCurve(to: CGPoint(x: 18, y: 10), control1: CGPoint(x: 2, y: 20.4),
+                       control2: CGPoint(x: 18, y: 20.4))
+            for (x, y) in [(19, 7), (17.6, 7), (20, 3.7), (16.5, 1.5), (14, 2),
+                           (12, 0.4), (8, 0.4), (6, 2), (3.5, 1.5), (0, 3.7),
+                           (2.4, 7), (1, 7)] {
+                c.addLine(to: CGPoint(x: x, y: y))
+            }
+            c.closePath()
+            c.fillPath()
+            c.setBlendMode(.clear)
+            c.setLineWidth(1)
+            c.move(to: CGPoint(x: 2, y: 11))
+            c.addQuadCurve(to: CGPoint(x: 18, y: 11), control: CGPoint(x: 10, y: 15))
+            c.strokePath()
+            c.fillEllipse(in: CGRect(x: 8, y: 11, width: 4, height: 4))
+            c.setBlendMode(.normal)
+            c.fillEllipse(in: CGRect(x: 9, y: 12, width: 2, height: 2))
+            c.setBlendMode(.clear)
+            c.move(to: CGPoint(x: 4, y: 9))
+            c.addQuadCurve(to: CGPoint(x: 16, y: 9), control: CGPoint(x: 10, y: 11))
+            c.addLine(to: CGPoint(x: 14.5, y: 7))
+            c.addQuadCurve(to: CGPoint(x: 5.5, y: 7), control: CGPoint(x: 10, y: 6))
+            c.fillPath()
+            for x: CGFloat in [6, 9, 12] { c.fill(CGRect(x: x, y: 4, width: 2, height: 1.5)) }
+            c.fill(CGRect(x: 7, y: 2, width: 6, height: 1))
+            c.endTransparencyLayer()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = AppIdentity.displayName
+        return image
+    }()
+
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let accessStatus = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let presenterItem = NSMenuItem(title: "Presenter Mode", action: nil, keyEquivalent: "")
-    private let settings = SettingsModel(store: .standard)
+    let settings = SettingsModel(store: .standard)
+    private var tool: SettingsToolPanel?
+    var toolOpen: Bool { tool != nil }
     private lazy var panel = TimingPanel(model: settings)
     private let settingsItem = NSMenuItem(title: "Typing Settings…", action: nil, keyEquivalent: ",")
     var timing: TimingSettings { settings.timing }
@@ -24,6 +67,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     init(performAction: @escaping (TyperAction) -> Void) {
         self.performAction = performAction
         super.init()
+        settings.openTool = { [weak self] kind in self?.openTool(kind) }
         menu.delegate = self
         menu.autoenablesItems = false
         item.menu = menu
@@ -44,7 +88,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         presenterItem.target = self
         presenterItem.action = #selector(togglePresenter)
         presenterItem.state = presenter ? .on : .off
-        presenterItem.toolTip = "Wait after each sentence until you press " + TyperAction.next.shortcut
+        presenterItem.toolTip = "Wait after each sentence until you press " + settings.nextKey
         menu.addItem(presenterItem)
         settingsItem.target = self
         settingsItem.action = #selector(openSettings)
@@ -74,12 +118,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private func addCommand(_ action: TyperAction, _ title: String, _ symbol: String) {
-        let command = NSMenuItem(title: title, action: #selector(selected(_:)),
-                                 keyEquivalent: action.shortcut.suffix(1).lowercased())
-        if action == .rewind {
-            command.keyEquivalent = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
-        }
-        command.keyEquivalentModifierMask = [.control, .option, .command]
+        // Carbon owns delivery. Display the registered labels separately so
+        // menu equivalents cannot trigger a second action or a retired key.
+        let command = NSMenuItem(title: title, action: #selector(selected(_:)), keyEquivalent: "")
         command.tag = Int(action.rawValue)
         command.target = self
         command.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -94,8 +135,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         // Check this process without prompting, reading a field or starting a take.
         accessStatus.title = AXIsProcessTrusted() ? "Accessibility granted" : "Accessibility not granted"
         if let bindings { startStatus.title = bindings.startStatus }
+        if toolOpen { startStatus.title = "Close Try it or Shortcuts to resume external typing." }
         presenterItem.state = presenter ? .on : .off
-        settingsItem.title = "Typing Settings…  ·  \(timing.wpm) WPM"
+        settingsItem.title = "Typing Settings…  ·  Speed \(timing.speed)"
         if case .ready = lastDisplay { show(.ready) }
     }
 
@@ -103,22 +145,44 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         panel.orderFrontRegardless()
     }
 
+    private func openTool(_ kind: SettingsTool) {
+        guard !settings.runActive else { return }
+        if let tool {
+            NSApp.activate(ignoringOtherApps: true)
+            tool.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = SettingsToolPanel(kind: kind, model: settings)
+        tool = window
+        commands[.start]?.isEnabled = false
+        window.onClose = { [weak self] in
+            guard let self else { return }
+            self.tool = nil
+            self.commands[.start]?.isEnabled = !self.settings.runActive
+            if case .ready = self.lastDisplay { self.show(.ready) }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    // Registered combinations arrive here instead of as local keyDown events.
+    func intercept(_ slot: ShortcutSlot) -> Bool {
+        guard let tool else { return false }
+        tool.handleShortcut(slot)
+        return true
+    }
+
     func configureShortcuts(_ keys: ShortcutBindings?, error: String? = nil) {
         bindings = keys
         startStatus.title = keys?.startStatus ?? "Shortcuts unavailable · Use Type Clipboard"
-        for (action, command) in commands where keys?.available(action) != true {
-            command.keyEquivalent = ""
-            command.toolTip = (keys?.failure(action) ?? "Shortcut unavailable") + ". Use this menu item."
-        }
-        if keys?.nextArrowAvailable == true {
-            commands[.next]?.keyEquivalent = String(UnicodeScalar(NSRightArrowFunctionKey)!)
-            commands[.next]?.toolTip = keys?.failure(.next) ?? "Also available with " + TyperAction.next.shortcut
-            settings.nextKey = TyperAction.nextArrowShortcut
-        } else {
-            settings.nextKey = keys?.available(.next) == true ? TyperAction.next.shortcut : "Next Sentence"
-        }
+        settings.nextKey = keys?.preferred(.next)?.label ?? "Next Sentence"
         presenterItem.toolTip = "Wait for " + settings.nextKey + " after each sentence."
-        let unavailable = [TyperAction.start, .cancel, .pause, .next].compactMap { keys?.failure($0) }
+        var failures = [ShortcutSlot: String]()
+        for slot in ShortcutSlot.allCases {
+            failures[slot] = error ?? keys?.failure(slot)
+        }
+        settings.unavailable = failures
+        let unavailable = ShortcutSlot.allCases.compactMap { failures[$0] }
         if let error { show(.stopped(error)) }
         else if !unavailable.isEmpty { show(.stopped(unavailable.joined(separator: ", ") + ". Use the menu.")) }
         else { show(.ready) }
@@ -182,31 +246,37 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         let text: String
         let badge: String
-        var symbol = "keyboard"
+        var symbol: String? = nil
         let active = display.runActive
         let error = display.warningAction == .show
+        let toggles = ShortcutSlot.allCases.filter {
+            $0.action.routed(runActive: true) == .pause && bindings?.available($0) == true
+        }.map { settings.shortcuts[$0].label }.joined(separator: " or ")
         switch display {
         case .ready:
             badge = ""
-            if bindings?.available(.start) != true {
+            let trigger = bindings?.shortcuts[.start].label ?? settings.shortcuts[.start].label
+            if toolOpen {
+                text = "External typing is off while Try it or Shortcuts is open."
+            } else if bindings?.available(.start) != true {
                 text = "Focus a field, then choose Type Clipboard from this menu."
             } else if presenter {
-                text = "Focus a field and press \(TyperAction.start.shortcut).\nUse \(settings.nextKey) after each sentence."
+                text = "Focus a field and press \(trigger).\nUse \(settings.nextKey) after each sentence."
             } else {
-                text = "Copy text, focus a field and press \(TyperAction.start.shortcut).\nYou decide when to send."
+                text = "Copy text, focus a field and press \(trigger).\nYou decide when to send."
             }
         case .typing(let percent):
             badge = "\(percent)%"
-            text = "Typing · \(percent)% complete\nKeep the caret in place."
+            text = "Typing · \(percent)% complete\n" + (toggles.isEmpty ? "Keep the caret in place." : "Press \(toggles) to pause.")
         case .paused:
             badge = "Paused"
             symbol = "pause.circle.fill"
-            text = bindings?.available(.pause) == true ? "Paused · \(TyperAction.pause.shortcut) to resume.\nKeep the caret in place."
+            text = !toggles.isEmpty ? "Paused · \(toggles) to resume.\nKeep the caret in place."
                                 : "Paused. Choose Resume when you’re ready."
         case .waiting:
             badge = "Next"
             symbol = "forward.end.circle.fill"
-            text = bindings?.available(.next) == true ? "Waiting for you. Press \(settings.nextKey)\nto type the next sentence."
+            text = bindings?.preferred(.next) != nil ? "Waiting for you. Press \(settings.nextKey)\nto type the next sentence."
                                 : "Waiting for you. Choose Next Sentence to continue."
         case .rewinding:
             badge = "Checking"
@@ -231,19 +301,28 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         detail.stringValue = text
         detail.textColor = error ? .labelColor : .secondaryLabelColor
-        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: AppIdentity.displayName)
+        item.button?.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: AppIdentity.displayName) } ?? Self.helmet
         item.button?.title = badge.isEmpty ? "" : " " + badge
         item.button?.toolTip = AppIdentity.displayName + "\n" + text
         if settings.runActive != active { settings.runActive = active }
-        for (action, command) in commands { command.isEnabled = display.allows(action) }
-        commands[.pause]?.title = "Pause"
-        commands[.pause]?.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)
         presenterItem.isEnabled = !active
-        commands[.next]?.title = display == .replay ? "Replay Take" : "Next Sentence"
-        if case .paused = display {
-            commands[.pause]?.title = "Resume"
-            commands[.pause]?.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
+        let titles: [TyperAction: String] = [
+            .start: "Type Clipboard", .pause: display == .paused ? "Resume" : "Pause",
+            .next: display == .replay ? "Replay Take" : "Next Sentence",
+            .rewind: "Rewind Take", .cancel: "Cancel"
+        ]
+        for (action, command) in commands {
+            command.isEnabled = display.allows(action) && !(action == .start && toolOpen)
+            // While running, show both registered toggles on the one Pause / Resume command.
+            command.isHidden = active && action == .start
+            let labels = ShortcutSlot.allCases.filter {
+                $0.action.routed(runActive: active) == action && bindings?.available($0) == true
+            }.compactMap { bindings?.shortcuts[$0].label }
+            command.title = (titles[action] ?? "") + (labels.isEmpty ? "" : "     " + labels.joined(separator: "  /  "))
+            command.toolTip = labels.isEmpty ? "Shortcut unavailable. Use this menu item." : nil
         }
+        commands[.pause]?.image = NSImage(systemSymbolName: display == .paused ? "play.fill" : "pause.fill",
+                                         accessibilityDescription: nil)
         if error { displayWarning(text, title: "Key Cosplay stopped") }
         if error || (!active && !badge.isEmpty) {
             resetTimer = Timer.scheduledTimer(withTimeInterval: error ? 6 : 3, repeats: false) { [weak self] _ in

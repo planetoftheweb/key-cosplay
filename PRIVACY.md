@@ -5,8 +5,8 @@ Use a sample you’d be comfortable showing on camera. Key Cosplay reads the tex
 ## When you start
 
 - **Type Clipboard** checks the clipboard change count, the focused app, window and field, and the field’s text and selection. It requests the clipboard’s plain text once for the run. If the clipboard changes during that read, the run stops. There’s no background clipboard watcher.
-- A run uses that snapshot. Copying something else later won’t change the text being typed. Key Cosplay doesn’t write to the general clipboard or erase it when you’re done.
-- **Try it** in Typing Settings uses a built-in sentence. It doesn’t read the clipboard or edit another app.
+- A run uses that snapshot. Copying something else later won’t change the text being typed. Typing and rewind leave the general clipboard alone.
+- **Try it** uses the text you enter, paste or choose as a sample. It only reads clipboard text when you paste. Playback updates a local preview. While this window has focus, Type Clipboard starts, pauses or resumes that draft without reading the clipboard. Presenter mode uses the same saved setting as external typing. Closing the window stops playback and clears the preview. The draft stays in memory until you replace it, delete it or quit Key Cosplay. Copy and Cut use the system clipboard when you choose them.
 
 ## While a run is active
 
@@ -20,7 +20,7 @@ The app releases its session when you finish, cancel or stop. A pause keeps the 
 
 You control **Accessibility** in System Settings → Privacy & Security. That permission is broad enough to inspect and change other apps’ interfaces. Only grant it to a copy you trust. Key Cosplay checks the existing permission. You can revoke it in the same pane.
 
-The app registers specific global shortcuts and observes app deactivation, space changes, sleep and session interruptions. It doesn’t record ordinary keystrokes or request Input Monitoring. It refuses fields that Accessibility reports as secure or protected. A custom field may omit that information. Don’t use passwords, access keys or confidential drafts.
+The app registers specific global shortcuts and observes app deactivation, space changes, sleep and session interruptions. The shortcut editor captures a combination only while you’re recording in that window. It doesn’t monitor ordinary keystrokes in other apps or request Input Monitoring. It refuses fields that Accessibility reports as secure or protected. A custom field may omit that information. Don’t use passwords, access keys or confidential drafts.
 
 While Brave is in front, Key Cosplay can ask it to expose its web accessibility tree, including before you choose Type Clipboard. This temporary request affects the whole browser process. It can stay active between runs. Preparation checks only the browser’s accessibility flag. It doesn’t inspect fields, read the clipboard or queue typing.
 
@@ -28,7 +28,7 @@ If Key Cosplay enabled the flag, it tries to restore it when Brave loses focus, 
 
 ## Storage, logs and network
 
-Key Cosplay saves typing speed, timing variation, word pause and Presenter Mode in local user preferences. The app displays progress and error messages without quoting the draft. Its code doesn’t keep clipboard history, save or log draft text, send analytics or make network requests. It has no account or update service.
+Key Cosplay saves shortcut key codes and modifiers, typing speed, timing variation, word pause, punctuation pause, the pause reduction percentage, both lists of punctuation marks, Presenter Mode and any defaults you pin in local user preferences. The app displays progress and error messages without quoting the draft. Its code doesn’t keep clipboard history, save or log draft text, send analytics or make network requests. It has no account or update service.
 
 **Open Offline Rehearsal** opens a bundled local file in your browser. The page displays the text and its whitespace in the tab. It has no submission route, remote assets or storage calls. **Reset both** clears the page’s fields, previews and counters. The browser may retain history or restore tab contents, and extensions may have access.
 
